@@ -35,6 +35,7 @@ type webPage struct {
 	Roots          []*webTask
 	Count          int
 	DetailID       int64
+	NextToDo       []*webTask
 	DueStarts      []*webTask
 	DueCompletions []*webTask
 	Query          string
@@ -54,6 +55,7 @@ type webTask struct {
 	ContextOnly   bool
 	StatusRank    int
 	Expanded      bool
+	NextToDo      bool
 	StartDue      bool
 	CompletionDue bool
 	Query         string
@@ -85,6 +87,7 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("GET /tasks/{id}", a.detail)
 	mux.HandleFunc("POST /tasks", a.createTask)
 	mux.HandleFunc("POST /tasks/status", a.updateStatus)
+	mux.HandleFunc("POST /tasks/flag", a.updateFlag)
 	mux.HandleFunc("POST /tasks/schedule", a.updateSchedule)
 	mux.HandleFunc("POST /tasks/url", a.updateURL)
 	mux.HandleFunc("POST /tasks/agent-deck", a.launchAgentDeck)
@@ -169,11 +172,11 @@ func (a *webApp) render(w http.ResponseWriter, r *http.Request, status int, mess
 		return
 	}
 	attachAgentDeckSessions(roots, sessions)
-	dueStarts, dueCompletions := collectWebDue(roots)
+	nextToDo, dueStarts, dueCompletions := collectWebHighlights(roots)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := a.template.ExecuteTemplate(w, "index.html", webPage{
-		Roots: roots, Count: count, DueStarts: dueStarts, DueCompletions: dueCompletions,
+		Roots: roots, Count: count, NextToDo: nextToDo, DueStarts: dueStarts, DueCompletions: dueCompletions,
 		Query: query, ShowAll: showAll,
 		Token: a.csrfToken, Error: message,
 	}); err != nil {
@@ -292,7 +295,7 @@ func buildWebTree(tasks []task, query string, showAll bool, token, today string,
 		filtered := &webTask{
 			Task: node.Task, CreatedISO: createdAtISO(node.Task.Created), ContextOnly: !visible,
 			Expanded: (openIDs == nil && query != "") || openIDs[node.Task.ID],
-			StartDue: node.Task.startDue(today), CompletionDue: node.Task.completionDue(today),
+			NextToDo: node.Task.hasFlag(flagNext), StartDue: node.Task.startDue(today), CompletionDue: node.Task.completionDue(today),
 			Query: query, ShowAll: showAll, Token: token,
 		}
 		count := 0
@@ -378,11 +381,14 @@ func parseOpenIDs(raw string) map[int64]bool {
 	return ids
 }
 
-func collectWebDue(roots []*webTask) ([]*webTask, []*webTask) {
-	var starts, completions []*webTask
+func collectWebHighlights(roots []*webTask) ([]*webTask, []*webTask, []*webTask) {
+	var next, starts, completions []*webTask
 	var walk func(*webTask)
 	walk = func(node *webTask) {
 		if !node.ContextOnly {
+			if node.NextToDo && node.Task.Status != "done" {
+				next = append(next, node)
+			}
 			if node.StartDue {
 				starts = append(starts, node)
 			}
@@ -397,7 +403,7 @@ func collectWebDue(roots []*webTask) ([]*webTask, []*webTask) {
 	for _, root := range roots {
 		walk(root)
 	}
-	return starts, completions
+	return next, starts, completions
 }
 
 func (a *webApp) parsePost(w http.ResponseWriter, r *http.Request) bool {
@@ -457,6 +463,37 @@ func (a *webApp) updateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.store.setStatus(id, status); err != nil {
+		a.renderPostError(w, r, err.Error())
+		return
+	}
+	redirect := postReturnURL(r, r.PostFormValue("q"), r.PostFormValue("all") == "1") + "#task-" + strconv.FormatInt(id, 10)
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+func (a *webApp) updateFlag(w http.ResponseWriter, r *http.Request) {
+	if !a.parsePost(w, r) {
+		return
+	}
+	id, err := parseID(r.PostFormValue("id"))
+	if err != nil {
+		a.renderPostError(w, r, err.Error())
+		return
+	}
+	if r.PostFormValue("flag") != flagNext {
+		a.renderPostError(w, r, "Choose a valid flag.")
+		return
+	}
+	var enabled bool
+	switch r.PostFormValue("action") {
+	case "add":
+		enabled = true
+	case "remove":
+		enabled = false
+	default:
+		a.renderPostError(w, r, "Choose a valid flag action.")
+		return
+	}
+	if err := a.store.setFlag(id, flagNext, enabled); err != nil {
 		a.renderPostError(w, r, err.Error())
 		return
 	}

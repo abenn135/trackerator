@@ -17,6 +17,9 @@ const usage = `Usage:
   trackerator complete ID
   trackerator done ID
   trackerator schedule ID [--start DATE|none] [--complete DATE|none]
+  trackerator flag add ID next
+  trackerator flag remove ID next
+  trackerator flag list ID
   trackerator url add ID URL
   trackerator url remove ID URL
   trackerator url list ID
@@ -66,7 +69,17 @@ Example: trackerator done 1`,
 
 List all tasks in ID order, including subtasks. Each subtask shows its
 parent task's ID. Done tasks are hidden by default; -a includes them.
-Tasks due to start or complete today or earlier are called out first.`,
+Tasks flagged next to do and tasks due today or earlier are called out first.`,
+	"flag": `Usage:
+  trackerator flag add ID next
+  trackerator flag remove ID next
+  trackerator flag list ID
+
+Mark a task or subtask as next to do, clear that flag, or list its flags.
+Flags are separate from status and schedule dates. Completed tasks keep their
+flags but are not called out as next to do until reopened.
+
+Example: trackerator flag add 1 next`,
 	"schedule": `Usage: trackerator schedule ID [--start DATE|none] [--complete DATE|none]
 
 Set scheduled start and/or completion dates for a task or subtask. Dates use
@@ -86,7 +99,7 @@ operate on the exact URL; list displays all URLs for the task.
 Example: trackerator url add 1 https://example.com/review/42`,
 	"show": `Usage: trackerator show ID
 
-Show a task's title, status, scheduled dates, URLs, creation time, parent (if any),
+Show a task's title, status, flags, scheduled dates, URLs, creation time, parent (if any),
 and immediate subtasks, including completed subtasks.
 
 Example: trackerator show 1`,
@@ -105,7 +118,7 @@ Example: trackerator serve -port 8081`,
 	"help": `Usage: trackerator help [COMMAND]
 
 Show the command overview, or detailed help for add, subtask, list, show,
-search, start, block, complete, done, schedule, url, serve, or help.
+search, start, block, complete, done, schedule, flag, url, serve, or help.
 
 Example: trackerator help add`,
 }
@@ -133,7 +146,7 @@ func run(args []string, out io.Writer, userHome func() (string, error)) error {
 	var id int64
 	var includeDone bool
 	var scheduleStart, scheduleCompletion *string
-	var urlAction, taskURL string
+	var urlAction, taskURL, flagAction string
 	port := 8080
 	switch args[0] {
 	case "add", "search":
@@ -218,6 +231,25 @@ func run(args []string, out io.Writer, userHome func() (string, error)) error {
 		if len(args) == 4 {
 			taskURL = args[3]
 		}
+	case "flag":
+		if len(args) < 3 {
+			return errors.New(usage)
+		}
+		flagAction = args[1]
+		if (flagAction == "list" && len(args) != 3) ||
+			((flagAction == "add" || flagAction == "remove") && len(args) != 4) ||
+			(flagAction != "list" && flagAction != "add" && flagAction != "remove") {
+			return errors.New(usage)
+		}
+		command = "flag"
+		var err error
+		id, err = parseID(args[2])
+		if err != nil {
+			return err
+		}
+		if flagAction != "list" && args[3] != flagNext {
+			return fmt.Errorf("unknown flag %q; supported flag: %s", args[3], flagNext)
+		}
 	case "show", "start", "block", "complete", "done":
 		if len(args) != 2 {
 			return errors.New(usage)
@@ -276,6 +308,26 @@ func run(args []string, out io.Writer, userHome func() (string, error)) error {
 			return err
 		}
 		fmt.Fprintf(out, "Updated schedule for task %d.\n", id)
+	case "flag":
+		switch flagAction {
+		case "add", "remove":
+			if err := s.setFlag(id, flagNext, flagAction == "add"); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s next-to-do flag for task %d.\n", map[string]string{"add": "Set", "remove": "Cleared"}[flagAction], id)
+		case "list":
+			t, err := s.get(id)
+			if err != nil {
+				return err
+			}
+			if len(t.Flags) == 0 {
+				fmt.Fprintf(out, "No flags for task %d.\n", id)
+			} else {
+				for _, flag := range t.Flags {
+					fmt.Fprintln(out, flag)
+				}
+			}
+		}
 	case "url":
 		switch urlAction {
 		case "add":
@@ -320,6 +372,9 @@ func run(args []string, out io.Writer, userHome func() (string, error)) error {
 		}
 		fmt.Fprintf(out, "Task %d: %s\n", t.ID, t.Title)
 		fmt.Fprintf(out, "Status: %s\n", t.Status)
+		if len(t.Flags) > 0 {
+			fmt.Fprintf(out, "Flags: %s\n", strings.Join(t.Flags, ", "))
+		}
 		if t.StartDate.Valid {
 			fmt.Fprintf(out, "Scheduled start: %s\n", t.StartDate.String)
 		}
@@ -372,6 +427,9 @@ func printHelp(out io.Writer, topics []string) error {
 	if topic == "url add" || topic == "url remove" || topic == "url list" {
 		topic = "url"
 	}
+	if topic == "flag add" || topic == "flag remove" || topic == "flag list" {
+		topic = "flag"
+	}
 	help, ok := commandHelp[topic]
 	if !ok {
 		return fmt.Errorf("unknown help topic %q; run 'trackerator help' for available commands", strings.Join(topics, " "))
@@ -397,14 +455,24 @@ func printTasksAt(out io.Writer, tasks []task, today string) {
 		fmt.Fprintln(out, "No tasks found.")
 		return
 	}
-	var dueLines []string
+	var nextLines, dueLines []string
 	for _, t := range tasks {
+		if t.Status != "done" && t.hasFlag(flagNext) {
+			nextLines = append(nextLines, fmt.Sprintf("  #%d %s", t.ID, t.Title))
+		}
 		if t.startDue(today) {
 			dueLines = append(dueLines, fmt.Sprintf("  Start due: #%d %s (%s)", t.ID, t.Title, t.StartDate.String))
 		}
 		if t.completionDue(today) {
 			dueLines = append(dueLines, fmt.Sprintf("  Completion due: #%d %s (%s)", t.ID, t.Title, t.CompletionDate.String))
 		}
+	}
+	if len(nextLines) > 0 {
+		fmt.Fprintln(out, "Next to do:")
+		for _, line := range nextLines {
+			fmt.Fprintln(out, line)
+		}
+		fmt.Fprintln(out)
 	}
 	if len(dueLines) > 0 {
 		fmt.Fprintln(out, "Due now:")
@@ -415,6 +483,9 @@ func printTasksAt(out io.Writer, tasks []task, today string) {
 	}
 	for _, t := range tasks {
 		var details []string
+		if t.hasFlag(flagNext) {
+			details = append(details, "[NEXT TO DO]")
+		}
 		if t.StartDate.Valid {
 			label := "start"
 			if t.startDue(today) {

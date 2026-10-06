@@ -46,12 +46,14 @@
     .task-urls form { display: inline; margin-left: 8px; }
     .remove-url { border: 0; background: none; color: #8a4225; font-size: .78rem; text-decoration: underline; padding: 0; }
     .reveal-panel input[type="url"] { width: 100%; min-width: 0; border: 1px solid #bdcfc2; border-radius: 9px; padding: 11px 13px; background: #fff; color: inherit; }
+    .task-flags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+    .task-flag { border: 1px solid #c7b974; border-radius: 7px; background: #fff7d7; color: #665318; padding: 5px 8px; font-size: .8rem; font-weight: 700; }
     .date-tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
     .date-tag { border: 1px solid #d5dfd7; border-radius: 7px; background: #f3f7f4; color: #4d6856; padding: 5px 8px; font-size: .8rem; }
     .date-tag.due { border-color: #e5b69a; background: #fff0e6; color: #8a4225; font-weight: 700; }
     .due-panel { border-color: #e5b69a; background: #fffaf5; }
     .due-panel h2 { color: #8a4225; }
-    .due-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .due-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 20px; }
     .due-groups h3 { margin: 0 0 8px; font-size: .95rem; }
     .due-groups ul { margin: 0; padding-left: 20px; }
     .due-groups li { margin: 6px 0; overflow-wrap: anywhere; }
@@ -65,6 +67,8 @@
     .actions form { margin: 0; }
     .actions button { border: 1px solid #cad9ce; border-radius: 7px; background: #fff; color: #24513a; padding: 6px 10px; font-size: .82rem; font-weight: 600; }
     .actions button:hover:not(:disabled) { background: #e8f3eb; }
+    .actions button.next-action { border-color: #c7b974; background: #fff7d7; color: #665318; }
+    .actions button.next-action:hover { background: #fbedb4; }
     .reveal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
     .reveal-button { display: inline-block; border: 1px solid #a9c8b2; border-radius: 8px; background: #ecf5ee; color: #24513a; padding: 7px 11px; font-size: .85rem; font-weight: 650; text-decoration: none; }
     .reveal-button:hover, .reveal-button[aria-expanded="true"] { background: #dceee0; }
@@ -121,10 +125,16 @@
       </form>
     </section>
 
-    {{if or .DueStarts .DueCompletions}}
+    {{if or .NextToDo .DueStarts .DueCompletions}}
     <section class="panel due-panel" aria-labelledby="due-heading">
-      <h2 id="due-heading">Due now</h2>
+      <h2 id="due-heading">Focus now</h2>
       <div class="due-groups">
+        {{if .NextToDo}}
+        <div>
+          <h3>Next to do</h3>
+          <ul>{{range .NextToDo}}<li><a href="#task-{{.Task.ID}}">#{{.Task.ID}} {{.Task.Title}}</a></li>{{end}}</ul>
+        </div>
+        {{end}}
         {{if .DueStarts}}
         <div>
           <h3>Ready to start</h3>

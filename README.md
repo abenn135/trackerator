@@ -2,6 +2,9 @@
 
 This is a tool for tracking workstreams. A workstream could come from any source and be any size or priority; this tool is intended to help track artifacts, sub-tasks, blocked and unblocked work, etc., and provide helpful reminders for long-running work that may fall off radar.
 
+For the data model, request flow, and code map, see
+[How Trackerator works](doc/architecture.md).
+
 Over time, the tool will incorporate agent tooling, for example to automatically check the status of code reviews, Jira tickets, deployments, etc.
 
 ## CLI
@@ -34,6 +37,10 @@ shown as a fallback when JavaScript is unavailable).
 Each task can also have optional scheduled start and completion dates. The UI
 highlights tasks ready to start and tasks due for completion at the top of the
 page when their dates are today or earlier.
+Use **Mark next to do** on a task or subtask to add it to the same top summary;
+the button changes to **Remove next to do** while flagged. Next-to-do is a
+flag, independent of status and dates. Completed tasks retain the flag but
+do not appear in the top summary until reopened.
 
 To work on a task in [Agent Deck](https://github.com/asheshgoplani/agent-deck),
 install its CLI and use `make serve`, or start `agent-deck web` separately
@@ -59,6 +66,9 @@ trackerator complete 2
 trackerator done 1
 trackerator schedule 1 --start 2026-10-01 --complete 2026-10-05
 trackerator schedule 1 --start none
+trackerator flag add 1 next
+trackerator flag list 1
+trackerator flag remove 1 next
 trackerator url add 1 https://example.com/review/42
 trackerator url add 1 https://example.com/notes
 trackerator url list 1
@@ -85,5 +95,9 @@ and tasks not `done` whose completion date is today or earlier. Dates are
 compared in the machine's local
 timezone. Data is stored in `~/.trackerator/trackerator.db` and created on the
 first task command.
+`flag add ID next` marks a task or subtask as next to do; `flag remove` clears
+it, and `flag list` shows its flags. The database stores flags as named values
+per task so other flag types can be added later. Flagged unfinished tasks are
+called out near the top of `list` and the web page.
 Run `trackerator help` for the command overview, or `trackerator help COMMAND`
 for details about a command (for example, `trackerator help subtask`).

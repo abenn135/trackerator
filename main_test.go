@@ -66,6 +66,8 @@ func TestHelpTopics(t *testing.T) {
 		{[]string{"help", "done"}, "Alias for \"complete\""},
 		{[]string{"help", "serve"}, "local web interface"},
 		{[]string{"help", "schedule"}, "YYYY-MM-DD"},
+		{[]string{"help", "flag"}, "Flags are separate from status"},
+		{[]string{"help", "flag", "add"}, "trackerator flag add ID next"},
 		{[]string{"help", "url"}, "one or more HTTP(S) URLs"},
 		{[]string{"help", "url", "add"}, "trackerator url add ID URL"},
 		{[]string{"help", "list"}, "List all tasks in ID order"},
@@ -248,6 +250,10 @@ func TestExistingDatabaseGetsTodoStatus(t *testing.T) {
 	if err := run([]string{"url", "add", "1", "https://example.com/legacy"}, &out, func() (string, error) { return home, nil }); err != nil {
 		t.Fatalf("add URL to migrated task: %v", err)
 	}
+	out.Reset()
+	if err := run([]string{"flag", "add", "1", "next"}, &out, func() (string, error) { return home, nil }); err != nil {
+		t.Fatalf("flag migrated task: %v", err)
+	}
 }
 
 func TestStatusDatabaseGainsScheduleColumns(t *testing.T) {
@@ -350,6 +356,75 @@ func TestScheduleDatesAndDueList(t *testing.T) {
 		if err := run(args, &out, func() (string, error) { return home, nil }); err == nil {
 			t.Fatalf("expected invalid schedule error for %v", args)
 		}
+	}
+}
+
+func TestTaskFlagsThroughCLI(t *testing.T) {
+	home := t.TempDir()
+	runCommand := func(args ...string) (string, error) {
+		t.Helper()
+		var out bytes.Buffer
+		err := run(args, &out, func() (string, error) { return home, nil })
+		return out.String(), err
+	}
+	for _, args := range [][]string{{"add", "Parent"}, {"subtask", "add", "1", "Child"}} {
+		if _, err := runCommand(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := runCommand("flag", "list", "2"); err != nil || got != "No flags for task 2.\n" {
+		t.Fatalf("empty flags = %q, error %v", got, err)
+	}
+	for range 2 {
+		if got, err := runCommand("flag", "add", "2", "next"); err != nil || got != "Set next-to-do flag for task 2.\n" {
+			t.Fatalf("set flag = %q, error %v", got, err)
+		}
+	}
+	if got, err := runCommand("flag", "list", "2"); err != nil || got != "next\n" {
+		t.Fatalf("flags = %q, error %v", got, err)
+	}
+	if got, err := runCommand("show", "2"); err != nil || !strings.Contains(got, "Flags: next\n") {
+		t.Fatalf("show flags = %q, error %v", got, err)
+	}
+	if got, err := runCommand("list"); err != nil || !strings.Contains(got, "Next to do:\n  #2 Child\n") || !strings.Contains(got, "2  [todo]  (under 1)  Child  [NEXT TO DO]") {
+		t.Fatalf("flagged list = %q, error %v", got, err)
+	}
+	if _, err := runCommand("complete", "2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runCommand("list", "-a"); err != nil || strings.Contains(got, "Next to do:") || !strings.Contains(got, "2  [done]  (under 1)  Child  [NEXT TO DO]") {
+		t.Fatalf("completed flagged list = %q, error %v", got, err)
+	}
+	if _, err := runCommand("start", "2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runCommand("list"); err != nil || !strings.Contains(got, "Next to do:\n  #2 Child\n") {
+		t.Fatalf("reopened flagged list = %q, error %v", got, err)
+	}
+	if got, err := runCommand("flag", "remove", "2", "next"); err != nil || got != "Cleared next-to-do flag for task 2.\n" {
+		t.Fatalf("clear flag = %q, error %v", got, err)
+	}
+	if got, err := runCommand("list"); err != nil || strings.Contains(got, "Next to do:") || strings.Contains(got, "[NEXT TO DO]") {
+		t.Fatalf("cleared flag list = %q, error %v", got, err)
+	}
+	if _, err := runCommand("flag", "add", "2", "unknown"); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("unsupported flag error = %v", err)
+	}
+	if _, err := runCommand("flag", "add", "999", "next"); err == nil || !strings.Contains(err.Error(), "task 999 not found") {
+		t.Fatalf("missing task error = %v", err)
+	}
+
+	s, err := openStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	if err := s.setFlag(2, "waiting_on_review", true); err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.get(2)
+	if err != nil || !child.hasFlag("waiting_on_review") || child.hasFlag(flagNext) {
+		t.Fatalf("extensible stored flags = %#v, error %v", child.Flags, err)
 	}
 }
 

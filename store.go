@@ -13,11 +13,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const flagNext = "next"
+
 type task struct {
 	ID             int64
 	ParentID       sql.NullInt64
 	Title          string
 	Status         string
+	Flags          []string
 	StartDate      sql.NullString
 	CompletionDate sql.NullString
 	Created        string
@@ -61,6 +64,11 @@ func openStore(home string) (*store, error) {
 			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 		"CREATE INDEX IF NOT EXISTS tasks_parent_id ON tasks(parent_id)",
+		`CREATE TABLE IF NOT EXISTS task_flags (
+			task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+			flag TEXT NOT NULL,
+			PRIMARY KEY (task_id, flag)
+		)`,
 		`CREATE TABLE IF NOT EXISTS task_urls (
 			task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
 			url TEXT NOT NULL,
@@ -164,7 +172,78 @@ func (s *store) get(id int64) (task, error) {
 	if err != nil {
 		return task{}, fmt.Errorf("get task: %w", err)
 	}
+	t.Flags, err = s.flags(id)
+	if err != nil {
+		return task{}, err
+	}
 	return t, nil
+}
+
+func (t task) hasFlag(flag string) bool {
+	for _, value := range t.Flags {
+		if value == flag {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *store) setFlag(id int64, flag string, enabled bool) error {
+	if strings.TrimSpace(flag) == "" || flag != strings.TrimSpace(flag) {
+		return fmt.Errorf("invalid flag name %q", flag)
+	}
+	if _, err := s.get(id); err != nil {
+		return err
+	}
+	if enabled {
+		if _, err := s.db.Exec("INSERT OR IGNORE INTO task_flags (task_id, flag) VALUES (?, ?)", id, flag); err != nil {
+			return fmt.Errorf("add task flag: %w", err)
+		}
+	} else if _, err := s.db.Exec("DELETE FROM task_flags WHERE task_id = ? AND flag = ?", id, flag); err != nil {
+		return fmt.Errorf("remove task flag: %w", err)
+	}
+	return nil
+}
+
+func (s *store) flags(id int64) ([]string, error) {
+	rows, err := s.db.Query("SELECT flag FROM task_flags WHERE task_id = ? ORDER BY flag", id)
+	if err != nil {
+		return nil, fmt.Errorf("list task flags: %w", err)
+	}
+	defer rows.Close()
+	var flags []string
+	for rows.Next() {
+		var flag string
+		if err := rows.Scan(&flag); err != nil {
+			return nil, fmt.Errorf("read task flag: %w", err)
+		}
+		flags = append(flags, flag)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list task flags: %w", err)
+	}
+	return flags, nil
+}
+
+func (s *store) allFlags() (map[int64][]string, error) {
+	rows, err := s.db.Query("SELECT task_id, flag FROM task_flags ORDER BY task_id, flag")
+	if err != nil {
+		return nil, fmt.Errorf("list task flags: %w", err)
+	}
+	defer rows.Close()
+	flags := make(map[int64][]string)
+	for rows.Next() {
+		var id int64
+		var flag string
+		if err := rows.Scan(&id, &flag); err != nil {
+			return nil, fmt.Errorf("read task flag: %w", err)
+		}
+		flags[id] = append(flags[id], flag)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list task flags: %w", err)
+	}
+	return flags, nil
 }
 
 // A nil date leaves that field unchanged. An empty date clears it.
@@ -349,6 +428,16 @@ func (s *store) list(parentID *int64, query *string, includeDone bool) ([]task, 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close task list: %w", err)
+	}
+	flags, err := s.allFlags()
+	if err != nil {
+		return nil, err
+	}
+	for i := range tasks {
+		tasks[i].Flags = flags[tasks[i].ID]
 	}
 	return tasks, nil
 }

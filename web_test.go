@@ -442,7 +442,7 @@ func TestWebSchedulesSubtaskAndHighlightsDueDates(t *testing.T) {
 	}
 	page := request(http.MethodGet, "/", nil).Body.String()
 	for _, want := range []string{
-		"Due now", "Ready to start", "Completion due", `href="#task-2"`,
+		"Focus now", "Ready to start", "Completion due", `href="#task-2"`,
 		"Start 2000-01-01", "Complete by 2000-01-02", `value="2000-01-01"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -466,7 +466,7 @@ func TestWebSchedulesSubtaskAndHighlightsDueDates(t *testing.T) {
 		t.Fatalf("clear schedule: status %d", response.Code)
 	}
 	page = request(http.MethodGet, "/", nil).Body.String()
-	if strings.Contains(page, "Due now") || strings.Contains(page, "Complete by 2000-01-02") {
+	if strings.Contains(page, "Focus now") || strings.Contains(page, "Complete by 2000-01-02") {
 		t.Fatalf("cleared schedule still shown: %q", page)
 	}
 	response = request(http.MethodPost, "/tasks/schedule", url.Values{
@@ -496,6 +496,79 @@ func TestWebSchedulesSubtaskAndHighlightsDueDates(t *testing.T) {
 	created, err := s.get(3)
 	if err != nil || created.ParentID.Int64 != 1 || created.StartDate.String != "2000-02-01" || created.CompletionDate.String != "2000-02-02" {
 		t.Fatalf("scheduled subtask = %#v, error %v", created, err)
+	}
+}
+
+func TestWebNextToDoFlagHighlightsSubtask(t *testing.T) {
+	s, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	parent, err := s.add("Parent", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.add("Child", &parent); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newWebApp(s, "127.0.0.1:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, path string, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		var body string
+		if form != nil {
+			body = form.Encode()
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = "127.0.0.1:8080"
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		response := httptest.NewRecorder()
+		a.handler().ServeHTTP(response, req)
+		return response
+	}
+	initial := request(http.MethodGet, "/?open=1", nil).Body.String()
+	if strings.Contains(initial, "Focus now") || !strings.Contains(initial, "Mark next to do") {
+		t.Fatalf("initial page = %q", initial)
+	}
+	form := url.Values{"csrf": {a.csrfToken}, "id": {"2"}, "flag": {"next"}, "action": {"add"}, "open": {"1"}}
+	response := request(http.MethodPost, "/tasks/flag", form)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/?open=1#task-2" {
+		t.Fatalf("set flag: status %d, redirect %q", response.Code, response.Header().Get("Location"))
+	}
+	page := request(http.MethodGet, "/?open=1", nil).Body.String()
+	if !strings.Contains(page, "Focus now") || !strings.Contains(page, "<h3>Next to do</h3>") ||
+		!strings.Contains(page, `<a href="#task-2">#2 Child</a>`) || !strings.Contains(page, "Remove next to do") {
+		t.Fatalf("flagged page = %q", page)
+	}
+	if !strings.Contains(request(http.MethodGet, "/tasks/2", nil).Body.String(), "Remove next to do") {
+		t.Fatal("flag missing from stable subtask page")
+	}
+	if err := s.setStatus(2, "done"); err != nil {
+		t.Fatal(err)
+	}
+	page = request(http.MethodGet, "/?all=1&open=1", nil).Body.String()
+	if strings.Contains(page, "Focus now") || !strings.Contains(page, "Remove next to do") {
+		t.Fatalf("completed flag should persist without highlighting: %q", page)
+	}
+	form.Set("action", "remove")
+	form.Set("all", "1")
+	form.Set("view_id", "2")
+	response = request(http.MethodPost, "/tasks/flag", form)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/tasks/2?open=1#task-2" {
+		t.Fatalf("remove flag: status %d, redirect %q", response.Code, response.Header().Get("Location"))
+	}
+	child, err := s.get(2)
+	if err != nil || child.hasFlag(flagNext) {
+		t.Fatalf("removed flag = %#v, error %v", child.Flags, err)
+	}
+	form.Set("flag", "unknown")
+	if response := request(http.MethodPost, "/tasks/flag", form); response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid flag status = %d", response.Code)
 	}
 }
 
