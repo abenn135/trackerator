@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -27,8 +26,6 @@ type webApp struct {
 	template    *template.Template
 	csrfToken   string
 	allowedHost string
-	runner      externalRunner
-	agentDeckMu sync.Mutex
 }
 
 type webPage struct {
@@ -46,7 +43,7 @@ type webPage struct {
 
 type webTask struct {
 	Task          task
-	AgentDeck     agentDeckSession
+	Workspace     string
 	CreatedISO    string
 	URLs          []string
 	ViewID        int64
@@ -77,7 +74,6 @@ func newWebApp(s *store, host string) (*webApp, error) {
 		template:    tmpl,
 		csrfToken:   hex.EncodeToString(token),
 		allowedHost: host,
-		runner:      runExternal,
 	}, nil
 }
 
@@ -90,7 +86,7 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("POST /tasks/flag", a.updateFlag)
 	mux.HandleFunc("POST /tasks/schedule", a.updateSchedule)
 	mux.HandleFunc("POST /tasks/url", a.updateURL)
-	mux.HandleFunc("POST /tasks/agent-deck", a.launchAgentDeck)
+	mux.HandleFunc("POST /tasks/workspace", a.prepareTaskWorkspace)
 	mux.HandleFunc("GET /assets/ui.js", a.uiScript)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.acceptsHost(r.Host) {
@@ -99,7 +95,7 @@ func (a *webApp) handler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self' http://127.0.0.1:8420; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'")
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -166,12 +162,7 @@ func (a *webApp) render(w http.ResponseWriter, r *http.Request, status int, mess
 		return
 	}
 	attachWebURLs(roots, links)
-	sessions, err := a.store.allAgentDeckSessions()
-	if err != nil {
-		http.Error(w, "could not load Agent Deck sessions", http.StatusInternalServerError)
-		return
-	}
-	attachAgentDeckSessions(roots, sessions)
+	a.attachWorkspaces(roots)
 	nextToDo, dueStarts, dueCompletions := collectWebHighlights(roots)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
@@ -205,12 +196,7 @@ func (a *webApp) renderDetail(w http.ResponseWriter, r *http.Request, id int64, 
 		return
 	}
 	attachWebURLs([]*webTask{root}, links)
-	sessions, err := a.store.allAgentDeckSessions()
-	if err != nil {
-		http.Error(w, "could not load Agent Deck sessions", http.StatusInternalServerError)
-		return
-	}
-	attachAgentDeckSessions([]*webTask{root}, sessions)
+	a.attachWorkspaces([]*webTask{root})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := a.template.ExecuteTemplate(w, "index.html", webPage{
@@ -268,6 +254,19 @@ func attachWebURLs(roots []*webTask, links map[int64][]string) {
 	}
 	for _, root := range roots {
 		attach(root)
+	}
+}
+
+func (a *webApp) attachWorkspaces(roots []*webTask) {
+	var walk func(*webTask)
+	walk = func(node *webTask) {
+		node.Workspace = a.store.existingWorkspace(node.Task.ID)
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	for _, root := range roots {
+		walk(root)
 	}
 }
 
@@ -543,6 +542,22 @@ func (a *webApp) updateURL(w http.ResponseWriter, r *http.Request) {
 	}
 	redirect := postReturnURL(r, r.PostFormValue("q"), r.PostFormValue("all") == "1") + "#task-" + strconv.FormatInt(id, 10)
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+func (a *webApp) prepareTaskWorkspace(w http.ResponseWriter, r *http.Request) {
+	if !a.parsePost(w, r) {
+		return
+	}
+	id, err := parseID(r.PostFormValue("id"))
+	if err != nil {
+		a.renderPostError(w, r, err.Error())
+		return
+	}
+	if _, err := a.store.prepareWorkspace(id); err != nil {
+		a.renderPostError(w, r, err.Error())
+		return
+	}
+	http.Redirect(w, r, "/tasks/"+strconv.FormatInt(id, 10)+"#task-"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
 func (a *webApp) renderPostError(w http.ResponseWriter, r *http.Request, message string) {

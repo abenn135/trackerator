@@ -5,8 +5,7 @@ Both use the same SQLite database at `~/.trackerator/trackerator.db`. Commands
 are dispatched by [`run` in `main.go`](../main.go); `trackerator serve` starts
 the HTTP server in [`web.go`](../web.go). [`openStore` in `store.go`](../store.go)
 creates the private data directory and opens the database. `make serve` builds
-Trackerator, starts Agent Deck's local web UI if necessary, then runs the
-Trackerator server; see the [Makefile](../Makefile).
+and runs only Trackerator; see the [Makefile](../Makefile).
 
 ## Data model
 
@@ -21,7 +20,6 @@ database file is created with mode `0600` inside a `0700` directory.
 | `tasks` | `id INTEGER PRIMARY KEY AUTOINCREMENT`; `parent_id INTEGER` references `tasks(id)`; nonblank `title TEXT NOT NULL`; `status TEXT NOT NULL DEFAULT 'todo'` restricted to `todo`, `started`, `blocked`, `done`; nullable `start_date TEXT`, `completion_date TEXT`; `created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP` | Tasks and arbitrarily nested subtasks. `tasks_parent_id` indexes children by parent. |
 | `task_flags` | `task_id INTEGER NOT NULL` references `tasks(id) ON DELETE CASCADE`; `flag TEXT NOT NULL`; primary key `(task_id, flag)` | Zero or more named flags per task. `next` is the first supported flag; the table does not hard-code flag types. |
 | `task_urls` | `task_id INTEGER NOT NULL` references `tasks(id) ON DELETE CASCADE`; `url TEXT NOT NULL`; primary key `(task_id, url)` | HTTP(S) links associated with a task. |
-| `task_agent_deck` | `task_id INTEGER PRIMARY KEY` references `tasks(id) ON DELETE CASCADE`; `session_title TEXT NOT NULL`; `workspace_path TEXT NOT NULL`; `tool TEXT NOT NULL`; `repo_url TEXT NOT NULL DEFAULT ''` | One remembered Agent Deck session per task. |
 
 The current schema's DDL is:
 
@@ -50,19 +48,14 @@ CREATE TABLE task_urls (
     PRIMARY KEY (task_id, url)
 );
 
-CREATE TABLE task_agent_deck (
-    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-    session_title TEXT NOT NULL,
-    workspace_path TEXT NOT NULL,
-    tool TEXT NOT NULL,
-    repo_url TEXT NOT NULL DEFAULT ''
-);
 ```
 
 `tasks` tables created by older versions may differ in their original title
 constraint; `migrateTaskColumns` adds missing status and date columns without
 rebuilding that table. Treat [`store.go`](../store.go) as the source of truth
-for future schema changes.
+for future schema changes. Existing databases may still contain the legacy
+`task_agent_deck` table; Trackerator does not use or drop it, so old records
+remain intact. New databases do not create that table.
 
 Dates are stored as `YYYY-MM-DD` strings and compared using the machine's local
 date. `created_at` is SQLite's UTC timestamp; browser JavaScript converts it to
@@ -104,7 +97,7 @@ encoded in the `open` query parameter and restored by [`web/ui.js`](../web/ui.js
 | `GET /`, `GET /tasks/{id}` | List/search view or stable task detail view. |
 | `POST /tasks` | Create a task or subtask. |
 | `POST /tasks/status`, `POST /tasks/schedule`, `POST /tasks/flag`, `POST /tasks/url` | Change status, dates, flags, or links. |
-| `POST /tasks/agent-deck` | Create a task workspace and Agent Deck session, then redirect to Agent Deck's web UI. |
+| `POST /tasks/workspace` | Create or refresh a task workspace, then redirect to the task detail page. |
 | `GET /assets/ui.js` | Browser-side timestamp formatting, form reveals, and subtask URL state. |
 
 The HTTP server binds to `127.0.0.1` only. State-changing forms require a
@@ -113,21 +106,29 @@ and response headers include a restrictive content security policy. After a
 successful POST, handlers redirect back to the list or detail view, preserving
 search, completed-task visibility, and expanded-subtask state where applicable.
 
-## Agent Deck handoff
+## Task workspaces
 
-The integration in [`agentdeck.go`](../agentdeck.go) creates
-`~/.trackerator/workspaces/task-ID/`. An optional HTTPS or SSH Git URL is cloned
-into `repo/`; without one, the session starts in the task workspace, where
-repositories can be cloned manually. Trackerator launches a named Shell,
-Codex, or Claude Code session and records its association in `task_agent_deck`.
-Further clicks open Agent Deck's session list rather than launching duplicates.
-There is no verified per-session browser deep link. Trackerator does not delete
-workspaces when a task is completed.
+[`workspace.go`](../workspace.go) creates `~/tasks/ID/` on demand through
+`trackerator workspace ID` or the web button. It writes a fixed `AGENTS.md`
+working protocol only if the file is absent, then creates `agents/`,
+`messages/`, and `repos/`. The generated `TASK.md` contains the selected task,
+its parent chain, all descendants, status, flags, dates, and associated URLs.
+It is atomically replaced on refresh; no other workspace file is overwritten.
+Task titles and URLs are quoted as data in the snapshot, not interpolated into
+`AGENTS.md`. Trackerator's database remains authoritative for task state.
+
+Agent checkpoints belong in `agents/<name>/STATE.md`; handoffs can be separate
+files in `messages/`. Repositories or worktrees can be placed in `repos/`
+manually. Trackerator does not yet clone repos, spawn agents, monitor processes,
+or implement a message queue. Starting inside a nested repo may not load the
+workspace-root `AGENTS.md` automatically, so an agent should explicitly read
+the task workspace context when starting there. Existing Agent Deck workspaces
+under `~/.trackerator/workspaces/` are neither migrated nor deleted.
 
 ## Tests
 
 Run `make test` (or `go test ./...`). [`main_test.go`](../main_test.go) covers
 CLI commands, due dates, flags, and schema migration;
 [`web_test.go`](../web_test.go) covers nesting, stable links, forms, and
-highlights; [`agentdeck_test.go`](../agentdeck_test.go) tests the Agent Deck
-handoff with a command runner stub.
+highlights; [`workspace_test.go`](../workspace_test.go) covers workspace
+creation, refresh, and preservation of agent-written files.

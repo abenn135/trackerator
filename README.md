@@ -10,11 +10,8 @@ Over time, the tool will incorporate agent tooling, for example to automatically
 ## CLI
 
 Build with `make` to create `bin/trackerator`, or run commands with `go run .`.
-Run `make test` to check the CLI. Run `make serve` to start Agent Deck's
-local web UI (if it is not already running) and serve Trackerator at
-`http://127.0.0.1:8080`. Ctrl-C stops Trackerator and also stops Agent Deck
-if this invocation started it. If Agent Deck is installed outside your PATH
-and `~/.local/bin`, pass `AGENT_DECK_BIN=/path/to/agent-deck` to `make serve`.
+Run `make test` to check the CLI. Run `make serve` to serve Trackerator at
+`http://127.0.0.1:8080`; it no longer starts Agent Deck.
 Use `make serve PORT=8081` if port 8080 is already in use.
 
 To use the local web interface, run `bin/trackerator serve` and open
@@ -42,20 +39,19 @@ the button changes to **Remove next to do** while flagged. Next-to-do is a
 flag, independent of status and dates. Completed tasks retain the flag but
 do not appear in the top summary until reopened.
 
-To work on a task in [Agent Deck](https://github.com/asheshgoplani/agent-deck),
-install its CLI and use `make serve`, or start `agent-deck web` separately
-(default: `http://127.0.0.1:8420/`).
-On a task, click **Agent Deck**, choose Shell, Codex, or Claude Code, and
-optionally enter an HTTPS or SSH Git repository URL. Trackerator creates a
-workspace at `~/.trackerator/workspaces/task-ID/`; a supplied repository is
-cloned into its `repo/` directory. Without a URL, the shell or agent opens in
-the task workspace so you can clone repositories there yourself. Trackerator
-launches one named Agent Deck session per task and remembers the association;
-subsequent clicks open Agent Deck without creating another session. Agent Deck
-currently opens at its session list rather than a specific session, so select
-the session named `Trackerator #ID: TITLE`. Keep `agent-deck web` running to
-use the browser handoff. Trackerator does not manage Agent Deck's web process
-or remove task workspaces when tasks are completed.
+Click **Create workspace** on a task, or run `trackerator workspace ID`, to
+create `~/tasks/ID/`. The UI then shows the path; open it in your usual
+terminal. This does not launch an agent or change its permissions. Each
+workspace contains `AGENTS.md` (working protocol), a generated `TASK.md`
+snapshot with parent and subtask context, and `agents/`, `messages/`, and
+`repos/` directories for checkpoints, handoffs, and checkouts. Use **Refresh
+workspace** or rerun the CLI command after task changes. Refresh replaces
+only `TASK.md`; it preserves `AGENTS.md`, agent notes, messages, and repos.
+Clone repos manually under `repos/` for now. For concurrent work in one repo,
+use separate branches or worktrees. Trackerator still stores task state in
+SQLite, not in workspace files. It does not delete workspaces when tasks are
+completed. Older Agent Deck database records and workspaces are left in place
+but are no longer used by the UI.
 
 ```text
 trackerator add "Plan release"
@@ -73,6 +69,7 @@ trackerator url add 1 https://example.com/review/42
 trackerator url add 1 https://example.com/notes
 trackerator url list 1
 trackerator url remove 1 https://example.com/notes
+trackerator workspace 1
 trackerator list
 trackerator list -a
 trackerator show 1

@@ -47,23 +47,12 @@
     <button type="button" class="reveal-button" data-reveal-target="add-subtask-{{.Task.ID}}" aria-controls="add-subtask-{{.Task.ID}}" aria-expanded="false">Add subtask</button>
     <button type="button" class="reveal-button" data-reveal-target="schedule-{{.Task.ID}}" aria-controls="schedule-{{.Task.ID}}" aria-expanded="false">Schedule dates</button>
     <button type="button" class="reveal-button" data-reveal-target="add-url-{{.Task.ID}}" aria-controls="add-url-{{.Task.ID}}" aria-expanded="false">Add URL</button>
-    {{if .AgentDeck.Title}}<a class="reveal-button" href="http://127.0.0.1:8420/" target="_blank" rel="noopener noreferrer">Open Agent Deck</a>{{else}}<button type="button" class="reveal-button" data-reveal-target="agent-deck-{{.Task.ID}}" aria-controls="agent-deck-{{.Task.ID}}" aria-expanded="false">Agent Deck</button>{{end}}
-  </div>
-  {{if .AgentDeck.Title}}
-  <p class="meta">Agent Deck session: {{.AgentDeck.Title}} · {{.AgentDeck.Tool}} · {{.AgentDeck.Workspace}}</p>
-  {{else}}
-  <div class="reveal-panel" id="agent-deck-{{.Task.ID}}" hidden>
-    <form method="post" action="/tasks/agent-deck" target="_blank">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <div class="schedule-form">
-        <label>Session type<select name="tool"><option value="shell">Shell</option><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
-        <label>Git repo URL (optional)<input type="text" name="repo_url" placeholder="https://github.com/owner/repo.git"></label>
-        <button type="submit" class="primary">Create session and open Agent Deck</button>
-      </div>
-      <p class="meta">Without a repo, the session opens in ~/.trackerator/workspaces/task-{{.Task.ID}}, where you can clone repositories yourself. A repo URL clones into that task's workspace. Requires Agent Deck and its web UI running locally on port 8420.</p>
+    <form method="post" action="/tasks/workspace">
+      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
+      <button type="submit" class="reveal-button">{{if .Workspace}}Refresh workspace{{else}}Create workspace{{end}}</button>
     </form>
   </div>
-  {{end}}
+  {{if .Workspace}}<p class="meta">Workspace: <code>{{.Workspace}}</code> · Open this path in your terminal. TASK.md refreshes when you click Refresh workspace; agent notes are preserved.</p>{{end}}
   <div class="reveal-panel" id="add-subtask-{{.Task.ID}}" hidden>
     <form method="post" action="/tasks">
       <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="parent_id" value="{{.Task.ID}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}

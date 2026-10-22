@@ -23,6 +23,7 @@ const usage = `Usage:
   trackerator url add ID URL
   trackerator url remove ID URL
   trackerator url list ID
+  trackerator workspace ID
   trackerator list [-a]
   trackerator show ID
   trackerator search QUERY
@@ -97,6 +98,14 @@ Associate one or more HTTP(S) URLs with a task or subtask. Add and remove
 operate on the exact URL; list displays all URLs for the task.
 
 Example: trackerator url add 1 https://example.com/review/42`,
+	"workspace": `Usage: trackerator workspace ID
+
+Create or refresh ~/tasks/ID for a task or subtask. Trackerator writes a
+generated TASK.md snapshot, creates AGENTS.md only if absent, and leaves
+agent notes, messages, and repositories untouched. Open the printed path in
+your terminal; this command does not launch an agent.
+
+Example: trackerator workspace 1`,
 	"show": `Usage: trackerator show ID
 
 Show a task's title, status, flags, scheduled dates, URLs, creation time, parent (if any),
@@ -118,7 +127,7 @@ Example: trackerator serve -port 8081`,
 	"help": `Usage: trackerator help [COMMAND]
 
 Show the command overview, or detailed help for add, subtask, list, show,
-search, start, block, complete, done, schedule, flag, url, serve, or help.
+search, start, block, complete, done, schedule, flag, url, workspace, serve, or help.
 
 Example: trackerator help add`,
 }
@@ -250,7 +259,7 @@ func run(args []string, out io.Writer, userHome func() (string, error)) error {
 		if flagAction != "list" && args[3] != flagNext {
 			return fmt.Errorf("unknown flag %q; supported flag: %s", args[3], flagNext)
 		}
-	case "show", "start", "block", "complete", "done":
+	case "show", "start", "block", "complete", "done", "workspace":
 		if len(args) != 2 {
 			return errors.New(usage)
 		}
@@ -405,6 +414,12 @@ func run(args []string, out io.Writer, userHome func() (string, error)) error {
 				fmt.Fprintf(out, "  %d  [%s]  %s\n", child.ID, child.Status, child.Title)
 			}
 		}
+	case "workspace":
+		path, err := s.prepareWorkspace(id)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Task %d workspace: %s\n", id, path)
 	case "start", "block", "complete":
 		status := map[string]string{"start": "started", "block": "blocked", "complete": "done"}[command]
 		if err := s.setStatus(id, status); err != nil {
