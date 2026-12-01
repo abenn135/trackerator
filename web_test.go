@@ -548,12 +548,26 @@ func TestWebNextToDoFlagHighlightsSubtask(t *testing.T) {
 	if !strings.Contains(request(http.MethodGet, "/tasks/2", nil).Body.String(), "Remove next to do") {
 		t.Fatal("flag missing from stable subtask page")
 	}
-	if err := s.setStatus(2, "done"); err != nil {
-		t.Fatal(err)
+	statusForm := url.Values{"csrf": {a.csrfToken}, "id": {"2"}, "status": {"done"}, "all": {"1"}, "open": {"1"}}
+	response = request(http.MethodPost, "/tasks/status", statusForm)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("complete task: status %d, body %q", response.Code, response.Body.String())
 	}
 	page = request(http.MethodGet, "/?all=1&open=1", nil).Body.String()
-	if strings.Contains(page, "Focus now") || !strings.Contains(page, "Remove next to do") {
-		t.Fatalf("completed flag should persist without highlighting: %q", page)
+	if strings.Contains(page, "Focus now") || !strings.Contains(page, "Mark next to do") || strings.Contains(page, "Remove next to do") {
+		t.Fatalf("completed task still flagged next to do: %q", page)
+	}
+	if err := s.setStatus(2, "started"); err != nil {
+		t.Fatal(err)
+	}
+	page = request(http.MethodGet, "/?open=1", nil).Body.String()
+	if strings.Contains(page, "Focus now") {
+		t.Fatalf("reopened task still flagged next to do: %q", page)
+	}
+	form.Set("action", "add")
+	response = request(http.MethodPost, "/tasks/flag", form)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("reflag task: status %d, body %q", response.Code, response.Body.String())
 	}
 	form.Set("action", "remove")
 	form.Set("all", "1")

@@ -69,6 +69,12 @@ func openStore(home string) (*store, error) {
 			flag TEXT NOT NULL,
 			PRIMARY KEY (task_id, flag)
 		)`,
+		`CREATE TABLE IF NOT EXISTS task_terminals (
+			task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+			agent TEXT NOT NULL CHECK (agent IN ('codex', 'claude')),
+			claude_session_id TEXT,
+			started INTEGER NOT NULL DEFAULT 0 CHECK (started IN (0, 1))
+		)`,
 		`CREATE TABLE IF NOT EXISTS task_urls (
 			task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
 			url TEXT NOT NULL,
@@ -280,7 +286,12 @@ func (s *store) setSchedule(id int64, start, completion *string) error {
 }
 
 func (s *store) setStatus(id int64, status string) error {
-	result, err := s.db.Exec("UPDATE tasks SET status = ? WHERE id = ?", status, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin status update: %w", err)
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec("UPDATE tasks SET status = ? WHERE id = ?", status, id)
 	if err != nil {
 		return fmt.Errorf("update task status: %w", err)
 	}
@@ -290,6 +301,14 @@ func (s *store) setStatus(id int64, status string) error {
 	}
 	if count == 0 {
 		return fmt.Errorf("task %d not found", id)
+	}
+	if status == "done" {
+		if _, err := tx.Exec("DELETE FROM task_flags WHERE task_id = ? AND flag = ?", id, flagNext); err != nil {
+			return fmt.Errorf("clear next-to-do flag: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit task status: %w", err)
 	}
 	return nil
 }

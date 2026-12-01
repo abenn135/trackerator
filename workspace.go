@@ -36,6 +36,31 @@ own AGENTS.md. No agent or terminal is launched by this workspace setup; use
 your normal permissions and tools.
 `
 
+const claudeWorkspaceInstructions = `# Task workspace
+
+Read AGENTS.md and TASK.md before starting work. Follow the working protocol in
+AGENTS.md, and use TASK.md for the current task, parent, and subtask context.
+`
+
+func createClaudeWorkspaceInstructions(workspace string) error {
+	path := filepath.Join(workspace, "CLAUDE.md")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("create CLAUDE.md: %w", err)
+	}
+	if _, err := file.WriteString(claudeWorkspaceInstructions); err != nil {
+		file.Close()
+		return fmt.Errorf("write CLAUDE.md: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close CLAUDE.md: %w", err)
+	}
+	return nil
+}
+
 func (s *store) workspacePath(id int64) string {
 	return filepath.Join(s.home, "tasks", strconv.FormatInt(id, 10))
 }

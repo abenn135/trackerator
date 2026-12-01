@@ -13,6 +13,8 @@ Build with `make` to create `bin/trackerator`, or run commands with `go run .`.
 Run `make test` to check the CLI. Run `make serve` to serve Trackerator at
 `http://127.0.0.1:8080`; it no longer starts Agent Deck.
 Use `make serve PORT=8081` if port 8080 is already in use.
+For workspace terminals on macOS, install tmux and ttyd with
+`brew install tmux ttyd`, and install either the Codex or Claude Code CLI.
 
 To use the local web interface, run `bin/trackerator serve` and open
 `http://127.0.0.1:8080` in your browser. Use `serve -port 8081` to choose
@@ -36,12 +38,12 @@ highlights tasks ready to start and tasks due for completion at the top of the
 page when their dates are today or earlier.
 Use **Mark next to do** on a task or subtask to add it to the same top summary;
 the button changes to **Remove next to do** while flagged. Next-to-do is a
-flag, independent of status and dates. Completed tasks retain the flag but
-do not appear in the top summary until reopened.
+flag, independent of status and dates. Completing a task clears its next-to-do
+flag.
 
 Click **Create workspace** on a task, or run `trackerator workspace ID`, to
 create `~/tasks/ID/`. The UI then shows the path; open it in your usual
-terminal. This does not launch an agent or change its permissions. Each
+terminal. The workspace command does not launch an agent. Each
 workspace contains `AGENTS.md` (working protocol), a generated `TASK.md`
 snapshot with parent and subtask context, and `agents/`, `messages/`, and
 `repos/` directories for checkpoints, handoffs, and checkouts. Use **Refresh
@@ -52,6 +54,22 @@ use separate branches or worktrees. Trackerator still stores task state in
 SQLite, not in workspace files. It does not delete workspaces when tasks are
 completed. Older Agent Deck database records and workspaces are left in place
 but are no longer used by the UI.
+
+**Open workspace terminal** opens a new browser tab connected to a tmux
+session for that task. The first time, choose Codex (the default) or Claude
+Code. Trackerator saves the choice, creates or refreshes the workspace, and
+starts the agent in the upper pane with an idle shell below it. The lower pane
+can run a test server or other commands. Closing the browser tab leaves tmux
+and its programs running. Opening the terminal again reattaches to the same
+session. After a reboot or a killed tmux session, opening it creates the panes
+again and resumes the agent conversation: Codex uses `codex resume --last` in
+the task's workspace; Claude uses a saved session ID with `claude --resume`.
+Keep one Codex conversation per task workspace so `--last` selects the intended
+one. The lower shell and any processes it ran must be restarted after a reboot.
+Agent checkpoints in `agents/` and handoffs in `messages/` remain the durable
+record of progress. Claude workspaces also get a `CLAUDE.md` that points the
+agent to `AGENTS.md` and `TASK.md`; existing instruction files are preserved.
+Trackerator does not bypass either agent's normal permission prompts.
 
 ```text
 trackerator add "Plan release"

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -12,9 +14,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -23,6 +28,7 @@ var webFiles embed.FS
 
 type webApp struct {
 	store       *store
+	terminals   *terminalManager
 	template    *template.Template
 	csrfToken   string
 	allowedHost string
@@ -42,22 +48,24 @@ type webPage struct {
 }
 
 type webTask struct {
-	Task          task
-	Workspace     string
-	CreatedISO    string
-	URLs          []string
-	ViewID        int64
-	HiddenPeers   int
-	Children      []*webTask
-	ContextOnly   bool
-	StatusRank    int
-	Expanded      bool
-	NextToDo      bool
-	StartDue      bool
-	CompletionDue bool
-	Query         string
-	ShowAll       bool
-	Token         string
+	Task            task
+	Workspace       string
+	TerminalAgent   string
+	TerminalRunning bool
+	CreatedISO      string
+	URLs            []string
+	ViewID          int64
+	HiddenPeers     int
+	Children        []*webTask
+	ContextOnly     bool
+	StatusRank      int
+	Expanded        bool
+	NextToDo        bool
+	StartDue        bool
+	CompletionDue   bool
+	Query           string
+	ShowAll         bool
+	Token           string
 }
 
 func newWebApp(s *store, host string) (*webApp, error) {
@@ -71,6 +79,7 @@ func newWebApp(s *store, host string) (*webApp, error) {
 	}
 	return &webApp{
 		store:       s,
+		terminals:   &terminalManager{store: s},
 		template:    tmpl,
 		csrfToken:   hex.EncodeToString(token),
 		allowedHost: host,
@@ -87,6 +96,9 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("POST /tasks/schedule", a.updateSchedule)
 	mux.HandleFunc("POST /tasks/url", a.updateURL)
 	mux.HandleFunc("POST /tasks/workspace", a.prepareTaskWorkspace)
+	mux.HandleFunc("POST /tasks/terminal/open", a.openTaskTerminal)
+	mux.HandleFunc("GET /tasks/{id}/terminal", a.serveTaskTerminal)
+	mux.HandleFunc("GET /tasks/{id}/terminal/", a.serveTaskTerminal)
 	mux.HandleFunc("GET /assets/ui.js", a.uiScript)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.acceptsHost(r.Host) {
@@ -162,7 +174,10 @@ func (a *webApp) render(w http.ResponseWriter, r *http.Request, status int, mess
 		return
 	}
 	attachWebURLs(roots, links)
-	a.attachWorkspaces(roots)
+	if err := a.attachWorkspaces(roots); err != nil {
+		http.Error(w, "could not load task terminals", http.StatusInternalServerError)
+		return
+	}
 	nextToDo, dueStarts, dueCompletions := collectWebHighlights(roots)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
@@ -196,7 +211,10 @@ func (a *webApp) renderDetail(w http.ResponseWriter, r *http.Request, id int64, 
 		return
 	}
 	attachWebURLs([]*webTask{root}, links)
-	a.attachWorkspaces([]*webTask{root})
+	if err := a.attachWorkspaces([]*webTask{root}); err != nil {
+		http.Error(w, "could not load task terminals", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := a.template.ExecuteTemplate(w, "index.html", webPage{
@@ -257,10 +275,17 @@ func attachWebURLs(roots []*webTask, links map[int64][]string) {
 	}
 }
 
-func (a *webApp) attachWorkspaces(roots []*webTask) {
+func (a *webApp) attachWorkspaces(roots []*webTask) error {
+	records, err := a.store.terminalRecords()
+	if err != nil {
+		return err
+	}
+	live := liveTerminalSessions()
 	var walk func(*webTask)
 	walk = func(node *webTask) {
 		node.Workspace = a.store.existingWorkspace(node.Task.ID)
+		node.TerminalAgent = records[node.Task.ID].Agent
+		node.TerminalRunning = live[terminalSessionName(node.Task.ID)]
 		for _, child := range node.Children {
 			walk(child)
 		}
@@ -268,6 +293,7 @@ func (a *webApp) attachWorkspaces(roots []*webTask) {
 	for _, root := range roots {
 		walk(root)
 	}
+	return nil
 }
 
 func buildWebTree(tasks []task, query string, showAll bool, token, today string, openIDs map[int64]bool) ([]*webTask, int) {
@@ -560,6 +586,37 @@ func (a *webApp) prepareTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/tasks/"+strconv.FormatInt(id, 10)+"#task-"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
+func (a *webApp) openTaskTerminal(w http.ResponseWriter, r *http.Request) {
+	if !a.parsePost(w, r) {
+		return
+	}
+	id, err := parseID(r.PostFormValue("id"))
+	if err != nil {
+		a.renderPostError(w, r, err.Error())
+		return
+	}
+	if err := a.terminals.open(id, r.PostFormValue("agent")); err != nil {
+		a.renderPostError(w, r, err.Error())
+		return
+	}
+	http.Redirect(w, r, terminalBasePath(id)+"/", http.StatusSeeOther)
+}
+
+func (a *webApp) serveTaskTerminal(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Path == terminalBasePath(id) {
+		http.Redirect(w, r, terminalBasePath(id)+"/", http.StatusPermanentRedirect)
+		return
+	}
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	a.terminals.proxy(w, r, id)
+}
+
 func (a *webApp) renderPostError(w http.ResponseWriter, r *http.Request, message string) {
 	if id, err := parseID(r.PostFormValue("view_id")); err == nil {
 		a.renderDetail(w, r, id, http.StatusBadRequest, message)
@@ -605,11 +662,24 @@ func serveWeb(s *store, port int, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer a.terminals.close()
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", address, err)
 	}
 	fmt.Fprintf(out, "Trackerator web UI: http://%s\n", address)
 	server := &http.Server{Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second}
-	return server.Serve(listener)
+	stopContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-stopContext.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+	}()
+	err = server.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }

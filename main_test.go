@@ -389,17 +389,31 @@ func TestTaskFlagsThroughCLI(t *testing.T) {
 	if got, err := runCommand("list"); err != nil || !strings.Contains(got, "Next to do:\n  #2 Child\n") || !strings.Contains(got, "2  [todo]  (under 1)  Child  [NEXT TO DO]") {
 		t.Fatalf("flagged list = %q, error %v", got, err)
 	}
+	s, err := openStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	if err := s.setFlag(2, "waiting_on_review", true); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := runCommand("complete", "2"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := runCommand("list", "-a"); err != nil || strings.Contains(got, "Next to do:") || !strings.Contains(got, "2  [done]  (under 1)  Child  [NEXT TO DO]") {
+	if got, err := runCommand("list", "-a"); err != nil || strings.Contains(got, "Next to do:") || !strings.Contains(got, "2  [done]  (under 1)  Child") || strings.Contains(got, "[NEXT TO DO]") {
 		t.Fatalf("completed flagged list = %q, error %v", got, err)
+	}
+	if got, err := runCommand("flag", "list", "2"); err != nil || got != "waiting_on_review\n" {
+		t.Fatalf("flags after completion = %q, error %v", got, err)
 	}
 	if _, err := runCommand("start", "2"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := runCommand("list"); err != nil || !strings.Contains(got, "Next to do:\n  #2 Child\n") {
-		t.Fatalf("reopened flagged list = %q, error %v", got, err)
+	if got, err := runCommand("list"); err != nil || strings.Contains(got, "Next to do:") {
+		t.Fatalf("reopened task still flagged next to do = %q, error %v", got, err)
+	}
+	if _, err := runCommand("flag", "add", "2", "next"); err != nil {
+		t.Fatal(err)
 	}
 	if got, err := runCommand("flag", "remove", "2", "next"); err != nil || got != "Cleared next-to-do flag for task 2.\n" {
 		t.Fatalf("clear flag = %q, error %v", got, err)
@@ -414,14 +428,6 @@ func TestTaskFlagsThroughCLI(t *testing.T) {
 		t.Fatalf("missing task error = %v", err)
 	}
 
-	s, err := openStore(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.close()
-	if err := s.setFlag(2, "waiting_on_review", true); err != nil {
-		t.Fatal(err)
-	}
 	child, err := s.get(2)
 	if err != nil || !child.hasFlag("waiting_on_review") || child.hasFlag(flagNext) {
 		t.Fatalf("extensible stored flags = %#v, error %v", child.Flags, err)

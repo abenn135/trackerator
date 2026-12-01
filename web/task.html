@@ -51,7 +51,13 @@
       <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
       <button type="submit" class="reveal-button">{{if .Workspace}}Refresh workspace{{else}}Create workspace{{end}}</button>
     </form>
+    <form method="post" action="/tasks/terminal/open" target="_blank" class="terminal-open">
+      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
+      {{if .TerminalAgent}}<input type="hidden" name="agent" value="{{.TerminalAgent}}">{{else}}<label>Agent <select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>{{end}}
+      <button type="submit" class="reveal-button">Open workspace terminal</button>
+    </form>
   </div>
+  {{if .TerminalAgent}}<p class="meta">Workspace terminal: {{.TerminalAgent}} · {{if .TerminalRunning}}tmux session running{{else}}tmux session stopped; opening it will resume the agent{{end}}.</p>{{end}}
   {{if .Workspace}}<p class="meta">Workspace: <code>{{.Workspace}}</code> · Open this path in your terminal. TASK.md refreshes when you click Refresh workspace; agent notes are preserved.</p>{{end}}
   <div class="reveal-panel" id="add-subtask-{{.Task.ID}}" hidden>
     <form method="post" action="/tasks">

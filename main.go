@@ -77,8 +77,8 @@ Tasks flagged next to do and tasks due today or earlier are called out first.`,
   trackerator flag list ID
 
 Mark a task or subtask as next to do, clear that flag, or list its flags.
-Flags are separate from status and schedule dates. Completed tasks keep their
-flags but are not called out as next to do until reopened.
+Flags are separate from status and schedule dates. Completing a task clears
+its next-to-do flag.
 
 Example: trackerator flag add 1 next`,
 	"schedule": `Usage: trackerator schedule ID [--start DATE|none] [--complete DATE|none]

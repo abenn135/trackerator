@@ -19,6 +19,7 @@ database file is created with mode `0600` inside a `0700` directory.
 | --- | --- | --- |
 | `tasks` | `id INTEGER PRIMARY KEY AUTOINCREMENT`; `parent_id INTEGER` references `tasks(id)`; nonblank `title TEXT NOT NULL`; `status TEXT NOT NULL DEFAULT 'todo'` restricted to `todo`, `started`, `blocked`, `done`; nullable `start_date TEXT`, `completion_date TEXT`; `created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP` | Tasks and arbitrarily nested subtasks. `tasks_parent_id` indexes children by parent. |
 | `task_flags` | `task_id INTEGER NOT NULL` references `tasks(id) ON DELETE CASCADE`; `flag TEXT NOT NULL`; primary key `(task_id, flag)` | Zero or more named flags per task. `next` is the first supported flag; the table does not hard-code flag types. |
+| `task_terminals` | `task_id INTEGER PRIMARY KEY` references `tasks(id) ON DELETE CASCADE`; `agent TEXT NOT NULL` restricted to `codex` or `claude`; nullable `claude_session_id TEXT`; `started INTEGER NOT NULL DEFAULT 0` restricted to `0` or `1` | Saved agent choice and resume information for one tmux session per task. |
 | `task_urls` | `task_id INTEGER NOT NULL` references `tasks(id) ON DELETE CASCADE`; `url TEXT NOT NULL`; primary key `(task_id, url)` | HTTP(S) links associated with a task. |
 
 The current schema's DDL is:
@@ -40,6 +41,13 @@ CREATE TABLE task_flags (
     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     flag TEXT NOT NULL,
     PRIMARY KEY (task_id, flag)
+);
+
+CREATE TABLE task_terminals (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    agent TEXT NOT NULL CHECK (agent IN ('codex', 'claude')),
+    claude_session_id TEXT,
+    started INTEGER NOT NULL DEFAULT 0 CHECK (started IN (0, 1))
 );
 
 CREATE TABLE task_urls (
@@ -67,6 +75,7 @@ status. `flag add ID next` and `flag remove ID next` set or clear the flag;
 `flag list ID` and `show ID` display it. The CLI parser and help live in
 [`main.go`](../main.go). The store accepts named flags without a schema change,
 though new user-facing types still need CLI and web validation and presentation.
+Setting a task's status to `done` clears its `next` flag in the same transaction.
 
 ## What appears in lists
 
@@ -80,8 +89,8 @@ See [`printTasksAt` in `main.go`](../main.go) and the date rules in
 The web home page builds a nested task tree in [`buildWebTree`](../web.go).
 Results are ordered by status (`started`, `todo`, `blocked`, `done`) while
 preserving parent/child nesting. It surfaces unfinished `next`-flagged tasks
-beside due starts and completions in the **Focus now** panel. A completed task
-keeps its flag, but is not promoted to that panel until reopened. A search or
+beside due starts and completions in the **Focus now** panel. Completing a task
+clears its `next` flag. A search or
 hidden completed parent can remain as context for a visible child. Clicking a
 task number opens `/tasks/ID`: the selected task and its descendants are shown,
 along with its parent chain but not its peers. Expanded subtask sections are
@@ -98,11 +107,14 @@ encoded in the `open` query parameter and restored by [`web/ui.js`](../web/ui.js
 | `POST /tasks` | Create a task or subtask. |
 | `POST /tasks/status`, `POST /tasks/schedule`, `POST /tasks/flag`, `POST /tasks/url` | Change status, dates, flags, or links. |
 | `POST /tasks/workspace` | Create or refresh a task workspace, then redirect to the task detail page. |
+| `POST /tasks/terminal/open` | Create or reattach the task's tmux session, start ttyd if needed, and redirect the new browser tab to the terminal. |
+| `GET /tasks/{id}/terminal/` and child paths | Proxy the terminal page and WebSocket to ttyd over a Unix socket. |
 | `GET /assets/ui.js` | Browser-side timestamp formatting, form reveals, and subtask URL state. |
 
 The HTTP server binds to `127.0.0.1` only. State-changing forms require a
 per-server CSRF token, requests are checked against the expected local Host,
-and response headers include a restrictive content security policy. After a
+and response headers include a restrictive content security policy. Terminal
+responses use ttyd's own page assets and block framing from other sites. After a
 successful POST, handlers redirect back to the list or detail view, preserving
 search, completed-task visibility, and expanded-subtask state where applicable.
 
@@ -119,11 +131,33 @@ Task titles and URLs are quoted as data in the snapshot, not interpolated into
 
 Agent checkpoints belong in `agents/<name>/STATE.md`; handoffs can be separate
 files in `messages/`. Repositories or worktrees can be placed in `repos/`
-manually. Trackerator does not yet clone repos, spawn agents, monitor processes,
-or implement a message queue. Starting inside a nested repo may not load the
+manually. Trackerator does not yet clone repos or implement a message queue.
+Starting inside a nested repo may not load the
 workspace-root `AGENTS.md` automatically, so an agent should explicitly read
 the task workspace context when starting there. Existing Agent Deck workspaces
 under `~/.trackerator/workspaces/` are neither migrated nor deleted.
+
+## Workspace terminals
+
+[`terminal.go`](../terminal.go) maps each task ID to `trackerator-ID`, a named
+tmux session. **Open workspace terminal** in [`web/task.html`](../web/task.html)
+submits a CSRF-protected form in a new tab. The first open saves the selected
+agent in `task_terminals` and creates the session in `~/tasks/ID/`. tmux starts
+with an agent pane above an idle shell pane. If the session still exists, the
+button only reattaches; if it has disappeared, Trackerator recreates the panes
+and uses `codex resume --last` or `claude --resume SESSION_ID`. The Codex
+command searches sessions from the task workspace directory, so each workspace
+should have one Codex conversation. Claude gets a UUID at first launch and a
+`CLAUDE.md` file that directs it to the workspace's existing instructions.
+
+ttyd serves the terminal on a Unix socket under `~/.trackerator/terminals/`;
+Trackerator proxies its page and WebSocket on the main local HTTP server. The
+socket directory is private, the WebSocket checks its Origin, and the terminal
+page cannot be framed. Trackerator stops ttyd processes it started when the
+web server exits normally. A browser disconnect does not stop tmux. tmux and
+the lower shell's processes do not survive a computer reboot; only the saved
+agent session and workspace files do. Terminal output is not used as a durable
+handoff record.
 
 ## Tests
 
