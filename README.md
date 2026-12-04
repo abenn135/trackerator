@@ -25,19 +25,25 @@ URLs to each task or subtask. Use Add URL to attach a link, or Remove beside a
 link to detach it.
 Web task lists prioritize started tasks, then todo, blocked, and completed
 tasks, while keeping subtasks nested beneath their parents.
+Status, next-to-do, date, and URL changes update the task list in place. The
+page keeps the affected area in view when a task moves or disappears.
 Click a task number for a stable `/tasks/ID` link. That page shows the task
 and its full subtask tree; a subtask's page shows its parent chain without
 unrelated peers, with links to parent pages when other subtasks are hidden.
-Use the Subtasks section to expand a task's children; the Add subtask and
-Schedule dates buttons reveal their forms separately. Expanded Subtasks sections
-are reflected in the URL, so reloading or bookmarking the page preserves them.
+Tasks appear as compact rows with status and workspace actions on the right.
+Expand a task row to see its subtasks, URLs, dates, and workspace details. A
+collapsed title uses a middle ellipsis when space is tight; the full title
+wraps when expanded. Add subtask, Schedule dates, and Add URL reveal their
+forms separately.
+Expanded task rows are reflected in the URL, so reloading or bookmarking the
+page preserves them.
 Creation timestamps are displayed in the browser's local timezone (with UTC
 shown as a fallback when JavaScript is unavailable).
 Each task can also have optional scheduled start and completion dates. The UI
 highlights tasks ready to start and tasks due for completion at the top of the
 page when their dates are today or earlier.
-Use **Mark next to do** on a task or subtask to add it to the same top summary;
-the button changes to **Remove next to do** while flagged. Next-to-do is a
+Use **Next** on a task or subtask to add it to the same top summary;
+the button changes to **Unnext** while flagged. Next-to-do is a
 flag, independent of status and dates. Completing a task clears its next-to-do
 flag.
 
@@ -56,14 +62,17 @@ completed. Older Agent Deck database records and workspaces are left in place
 but are no longer used by the UI.
 
 **Open workspace terminal** opens a new browser tab connected to a tmux
-session for that task. The first time, choose Codex (the default) or Claude
-Code. Trackerator saves the choice, creates or refreshes the workspace, and
-starts the agent in the upper pane with an idle shell below it. The lower pane
-can run a test server or other commands. Closing the browser tab leaves tmux
+session for that task. Set **Agent for new terminals** once in the page header;
+Trackerator saves the preference in a browser cookie, defaulting to Codex.
+The first time a task terminal opens, Trackerator saves that choice for the
+task, creates or refreshes the workspace, and starts the agent in the upper
+pane with an idle shell below it. The lower pane can run a test server or other
+commands. Closing the browser tab leaves tmux
 and its programs running. Opening the terminal again reattaches to the same
-session. After a reboot or a killed tmux session, opening it creates the panes
-again and resumes the agent conversation: Codex uses `codex resume --last` in
-the task's workspace; Claude uses a saved session ID with `claude --resume`.
+session, even if the browser preference has since changed. After a reboot or a
+killed tmux session, opening it creates the panes again and resumes the agent
+conversation: Codex uses `codex resume --last` in the task's workspace; Claude
+uses a saved session ID with `claude --resume`.
 Keep one Codex conversation per task workspace so `--last` selects the intended
 one. The lower shell and any processes it ran must be restarted after a reboot.
 Agent checkpoints in `agents/` and handoffs in `messages/` remain the durable

@@ -1,104 +1,110 @@
 {{define "task"}}
 <article class="task{{if .ContextOnly}} context{{end}}" id="task-{{.Task.ID}}">
-  <div class="task-top">
-    <div>
-      <h3 class="task-title"><a class="task-id" href="/tasks/{{.Task.ID}}" aria-label="Stable link to task {{.Task.ID}}">#{{.Task.ID}}</a>{{.Task.Title}}</h3>
-      <p class="meta">{{if .Task.ParentID.Valid}}Subtask of #{{.Task.ParentID.Int64}} · {{end}}{{if .ContextOnly}}Parent context · {{end}}Created <time class="created-at" datetime="{{.CreatedISO}}">{{.Task.Created}} UTC</time></p>
-      {{if .HiddenPeers}}<p class="peer-hint">{{.HiddenPeers}} other {{if eq .HiddenPeers 1}}subtask{{else}}subtasks{{end}} not shown. <a href="/tasks/{{.Task.ID}}">View all subtasks of #{{.Task.ID}}</a>.</p>{{end}}
-      {{if .NextToDo}}<div class="task-flags"><span class="task-flag">Next to do</span></div>{{end}}
-      {{if or .Task.StartDate.Valid .Task.CompletionDate.Valid}}
-      <div class="date-tags">
-        {{if .Task.StartDate.Valid}}<span class="date-tag{{if .StartDue}} due{{end}}">Start {{.Task.StartDate.String}}{{if .StartDue}} · due now{{end}}</span>{{end}}
-        {{if .Task.CompletionDate.Valid}}<span class="date-tag{{if .CompletionDue}} due{{end}}">Complete by {{.Task.CompletionDate.String}}{{if .CompletionDue}} · due now{{end}}</span>{{end}}
+  <div class="task-row">
+    <details class="task-details" aria-label="Details for task {{.Task.ID}}" data-task-id="{{.Task.ID}}" {{if .Expanded}}open{{end}}>
+      <summary class="task-summary">
+        <span class="task-heading"><a class="task-id" href="/tasks/{{.Task.ID}}" aria-label="Stable link to task {{.Task.ID}}">#{{.Task.ID}}</a><span class="task-name" title="{{.Task.Title}}" aria-hidden="true">{{.Task.Title}}</span><span class="sr-only">{{.Task.Title}}</span></span>
+        <span class="task-indicators">
+          {{if .NextToDo}}<span class="task-flag">Next</span>{{end}}
+          {{if or .StartDue .CompletionDue}}<span class="due-indicator">Due</span>{{end}}
+          {{if .Children}}<span class="child-count" title="{{len .Children}} subtasks">{{len .Children}} subtasks</span>{{end}}
+          <span class="status status-{{.Task.Status}}">{{.Task.Status}}</span>
+        </span>
+      </summary>
+      <div class="task-body">
+        <p class="meta">{{if .Task.ParentID.Valid}}Subtask of #{{.Task.ParentID.Int64}} · {{end}}{{if .ContextOnly}}Parent context · {{end}}Created <time class="created-at" datetime="{{.CreatedISO}}">{{.Task.Created}} UTC</time></p>
+        {{if .HiddenPeers}}<p class="peer-hint">{{.HiddenPeers}} other {{if eq .HiddenPeers 1}}subtask{{else}}subtasks{{end}} not shown. <a href="/tasks/{{.Task.ID}}">View all subtasks of #{{.Task.ID}}</a>.</p>{{end}}
+        {{if or .Task.StartDate.Valid .Task.CompletionDate.Valid}}
+        <div class="date-tags">
+          {{if .Task.StartDate.Valid}}<span class="date-tag{{if .StartDue}} due{{end}}">Start {{.Task.StartDate.String}}{{if .StartDue}} · due now{{end}}</span>{{end}}
+          {{if .Task.CompletionDate.Valid}}<span class="date-tag{{if .CompletionDue}} due{{end}}">Complete by {{.Task.CompletionDate.String}}{{if .CompletionDue}} · due now{{end}}</span>{{end}}
+        </div>
+        {{end}}
+        {{if .URLs}}
+        <ul class="task-urls" aria-label="URLs for task {{.Task.ID}}">
+          {{range .URLs}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer">{{.}}</a>{{if not $.ContextOnly}}<form method="post" action="/tasks/url"><input type="hidden" name="csrf" value="{{$.Token}}"><input type="hidden" name="id" value="{{$.Task.ID}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="url" value="{{.}}"><input type="hidden" name="q" value="{{$.Query}}">{{if $.ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if $.ViewID}}<input type="hidden" name="view_id" value="{{$.ViewID}}">{{end}}<button type="submit" class="remove-url" aria-label="Remove URL {{.}} from task {{$.Task.ID}}">Remove</button></form>{{end}}</li>{{end}}
+        </ul>
+        {{end}}
+        {{if not .ContextOnly}}
+        {{if .TerminalAgent}}<p class="meta">Workspace terminal: {{.TerminalAgent}} · {{if .TerminalRunning}}tmux session running{{else}}tmux session stopped; opening it will resume the agent{{end}}.</p>{{end}}
+        {{if .Workspace}}<p class="meta">Workspace: <code>{{.Workspace}}</code> · Open this path in your terminal. TASK.md refreshes when you click Workspace; agent notes are preserved.</p>{{end}}
+        <div class="reveal-actions">
+          <button type="button" class="reveal-button" data-reveal-target="add-subtask-{{.Task.ID}}" aria-controls="add-subtask-{{.Task.ID}}" aria-expanded="false">Add subtask</button>
+          <button type="button" class="reveal-button" data-reveal-target="schedule-{{.Task.ID}}" aria-controls="schedule-{{.Task.ID}}" aria-expanded="false">Schedule dates</button>
+          <button type="button" class="reveal-button" data-reveal-target="add-url-{{.Task.ID}}" aria-controls="add-url-{{.Task.ID}}" aria-expanded="false">Add URL</button>
+        </div>
+        <div class="reveal-panel" id="add-subtask-{{.Task.ID}}" hidden>
+          <form method="post" action="/tasks">
+            <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="parent_id" value="{{.Task.ID}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+            <div class="inline-form">
+              <label class="sr-only" for="subtask-{{.Task.ID}}">New subtask under task {{.Task.ID}}</label>
+              <input id="subtask-{{.Task.ID}}" type="text" name="title" placeholder="New subtask title" required>
+              <button type="submit" class="primary">Add subtask</button>
+            </div>
+            <div class="create-dates">
+              <label>Start date<input type="date" name="start_date"></label>
+              <label>Completion date<input type="date" name="completion_date"></label>
+            </div>
+          </form>
+        </div>
+        <div class="reveal-panel" id="schedule-{{.Task.ID}}" hidden>
+          <form method="post" action="/tasks/schedule" class="schedule-form">
+            <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+            <label>Start date<input type="date" name="start_date" value="{{.Task.StartDate.String}}"></label>
+            <label>Completion date<input type="date" name="completion_date" value="{{.Task.CompletionDate.String}}"></label>
+            <button type="submit" class="primary">Save dates</button>
+          </form>
+        </div>
+        <div class="reveal-panel" id="add-url-{{.Task.ID}}" hidden>
+          <form method="post" action="/tasks/url">
+            <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="action" value="add"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+            <div class="inline-form">
+              <label class="sr-only" for="url-{{.Task.ID}}">URL for task {{.Task.ID}}</label>
+              <input id="url-{{.Task.ID}}" type="url" name="url" placeholder="https://example.com" required>
+              <button type="submit" class="primary">Add URL</button>
+            </div>
+          </form>
+        </div>
+        {{end}}
+        {{if .Children}}
+        <div class="children" aria-label="Subtasks of task {{.Task.ID}}">
+          {{range .Children}}{{template "task" .}}{{end}}
+        </div>
+        {{end}}
       </div>
-      {{end}}
-      {{if .URLs}}
-      <ul class="task-urls" aria-label="URLs for task {{.Task.ID}}">
-        {{range .URLs}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer">{{.}}</a>{{if not $.ContextOnly}}<form method="post" action="/tasks/url"><input type="hidden" name="csrf" value="{{$.Token}}"><input type="hidden" name="id" value="{{$.Task.ID}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="url" value="{{.}}"><input type="hidden" name="q" value="{{$.Query}}">{{if $.ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if $.ViewID}}<input type="hidden" name="view_id" value="{{$.ViewID}}">{{end}}<button type="submit" class="remove-url" aria-label="Remove URL {{.}} from task {{$.Task.ID}}">Remove</button></form>{{end}}</li>{{end}}
-      </ul>
-      {{end}}
+    </details>
+    {{if not .ContextOnly}}
+    <div class="actions" aria-label="Actions for task {{.Task.ID}}">
+      <form method="post" action="/tasks/status">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="todo"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+        <button type="submit" title="Move to to do" {{if eq .Task.Status "todo"}}disabled{{end}}>Todo</button>
+      </form>
+      <form method="post" action="/tasks/status">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="started"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+        <button type="submit" title="Start task" {{if eq .Task.Status "started"}}disabled{{end}}>Start</button>
+      </form>
+      <form method="post" action="/tasks/status">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="blocked"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+        <button type="submit" title="Block task" {{if eq .Task.Status "blocked"}}disabled{{end}}>Block</button>
+      </form>
+      <form method="post" action="/tasks/status">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="done"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+        <button type="submit" title="Complete task" {{if eq .Task.Status "done"}}disabled{{end}}>Done</button>
+      </form>
+      <form method="post" action="/tasks/flag">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="flag" value="next"><input type="hidden" name="action" value="{{if .NextToDo}}remove{{else}}add{{end}}"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
+        <button type="submit" class="next-action" title="{{if .NextToDo}}Remove next to do{{else}}Mark next to do{{end}}" aria-label="{{if .NextToDo}}Remove next to do from task {{.Task.ID}}{{else}}Mark task {{.Task.ID}} next to do{{end}}">{{if .NextToDo}}Unnext{{else}}Next{{end}}</button>
+      </form>
+      <form method="post" action="/tasks/workspace">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
+        <button type="submit" title="{{if .Workspace}}Refresh{{else}}Create{{end}} workspace" aria-label="{{if .Workspace}}Refresh{{else}}Create{{end}} workspace for task {{.Task.ID}}">Workspace</button>
+      </form>
+      <form method="post" action="/tasks/terminal/open" target="_blank" class="terminal-open">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
+        <button type="submit" title="Open workspace terminal" aria-label="Open workspace terminal for task {{.Task.ID}}">Terminal</button>
+      </form>
     </div>
-    <span class="status status-{{.Task.Status}}">{{.Task.Status}}</span>
+    {{end}}
   </div>
-  {{if not .ContextOnly}}
-  <div class="actions" aria-label="Change status of task {{.Task.ID}}">
-    <form method="post" action="/tasks/status">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="todo"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <button type="submit" {{if eq .Task.Status "todo"}}disabled{{end}}>To do</button>
-    </form>
-    <form method="post" action="/tasks/status">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="started"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <button type="submit" {{if eq .Task.Status "started"}}disabled{{end}}>Start</button>
-    </form>
-    <form method="post" action="/tasks/status">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="blocked"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <button type="submit" {{if eq .Task.Status "blocked"}}disabled{{end}}>Block</button>
-    </form>
-    <form method="post" action="/tasks/status">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="status" value="done"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <button type="submit" {{if eq .Task.Status "done"}}disabled{{end}}>Complete</button>
-    </form>
-    <form method="post" action="/tasks/flag">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="flag" value="next"><input type="hidden" name="action" value="{{if .NextToDo}}remove{{else}}add{{end}}"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <button type="submit" class="next-action">{{if .NextToDo}}Remove next to do{{else}}Mark next to do{{end}}</button>
-    </form>
-  </div>
-  <div class="reveal-actions">
-    <button type="button" class="reveal-button" data-reveal-target="add-subtask-{{.Task.ID}}" aria-controls="add-subtask-{{.Task.ID}}" aria-expanded="false">Add subtask</button>
-    <button type="button" class="reveal-button" data-reveal-target="schedule-{{.Task.ID}}" aria-controls="schedule-{{.Task.ID}}" aria-expanded="false">Schedule dates</button>
-    <button type="button" class="reveal-button" data-reveal-target="add-url-{{.Task.ID}}" aria-controls="add-url-{{.Task.ID}}" aria-expanded="false">Add URL</button>
-    <form method="post" action="/tasks/workspace">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
-      <button type="submit" class="reveal-button">{{if .Workspace}}Refresh workspace{{else}}Create workspace{{end}}</button>
-    </form>
-    <form method="post" action="/tasks/terminal/open" target="_blank" class="terminal-open">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="view_id" value="{{.Task.ID}}">
-      {{if .TerminalAgent}}<input type="hidden" name="agent" value="{{.TerminalAgent}}">{{else}}<label>Agent <select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>{{end}}
-      <button type="submit" class="reveal-button">Open workspace terminal</button>
-    </form>
-  </div>
-  {{if .TerminalAgent}}<p class="meta">Workspace terminal: {{.TerminalAgent}} · {{if .TerminalRunning}}tmux session running{{else}}tmux session stopped; opening it will resume the agent{{end}}.</p>{{end}}
-  {{if .Workspace}}<p class="meta">Workspace: <code>{{.Workspace}}</code> · Open this path in your terminal. TASK.md refreshes when you click Refresh workspace; agent notes are preserved.</p>{{end}}
-  <div class="reveal-panel" id="add-subtask-{{.Task.ID}}" hidden>
-    <form method="post" action="/tasks">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="parent_id" value="{{.Task.ID}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <div class="inline-form">
-        <label class="sr-only" for="subtask-{{.Task.ID}}">New subtask under task {{.Task.ID}}</label>
-        <input id="subtask-{{.Task.ID}}" type="text" name="title" placeholder="New subtask title" required>
-        <button type="submit" class="primary">Add subtask</button>
-      </div>
-      <div class="create-dates">
-        <label>Start date<input type="date" name="start_date"></label>
-        <label>Completion date<input type="date" name="completion_date"></label>
-      </div>
-    </form>
-  </div>
-  <div class="reveal-panel" id="schedule-{{.Task.ID}}" hidden>
-    <form method="post" action="/tasks/schedule" class="schedule-form">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <label>Start date<input type="date" name="start_date" value="{{.Task.StartDate.String}}"></label>
-      <label>Completion date<input type="date" name="completion_date" value="{{.Task.CompletionDate.String}}"></label>
-      <button type="submit" class="primary">Save dates</button>
-    </form>
-  </div>
-  <div class="reveal-panel" id="add-url-{{.Task.ID}}" hidden>
-    <form method="post" action="/tasks/url">
-      <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="id" value="{{.Task.ID}}"><input type="hidden" name="action" value="add"><input type="hidden" name="q" value="{{.Query}}">{{if .ShowAll}}<input type="hidden" name="all" value="1">{{end}}{{if .ViewID}}<input type="hidden" name="view_id" value="{{.ViewID}}">{{end}}
-      <div class="inline-form">
-        <label class="sr-only" for="url-{{.Task.ID}}">URL for task {{.Task.ID}}</label>
-        <input id="url-{{.Task.ID}}" type="url" name="url" placeholder="https://example.com" required>
-        <button type="submit" class="primary">Add URL</button>
-      </div>
-    </form>
-  </div>
-  {{end}}
-  {{if .Children}}
-  <details class="subtasks" aria-label="Subtasks of task {{.Task.ID}}" data-task-id="{{.Task.ID}}" {{if .Expanded}}open{{end}}>
-    <summary>Subtasks ({{len .Children}})</summary>
-    <div class="children">
-    {{range .Children}}{{template "task" .}}{{end}}
-    </div>
-  </details>
-  {{end}}
 </article>
 {{end}}

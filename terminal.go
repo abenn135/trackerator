@@ -109,8 +109,8 @@ func (m *terminalManager) socketPath(id int64) string {
 	return filepath.Join(m.store.home, ".trackerator", "terminals", strconv.FormatInt(id, 10)+".sock")
 }
 
-func (m *terminalManager) open(id int64, agent string) error {
-	if agent != "codex" && agent != "claude" {
+func (m *terminalManager) open(id int64, preferredAgent string) error {
+	if preferredAgent != "codex" && preferredAgent != "claude" {
 		return fmt.Errorf("choose Codex or Claude Code")
 	}
 	m.mu.Lock()
@@ -121,25 +121,26 @@ func (m *terminalManager) open(id int64, agent string) error {
 	if _, err := exec.LookPath("ttyd"); err != nil {
 		return fmt.Errorf("ttyd is required to open a workspace terminal (install it with brew install ttyd): %w", err)
 	}
-	agentPath, err := exec.LookPath(agent)
-	if err != nil {
-		return fmt.Errorf("%s is required to open this workspace terminal: %w", agent, err)
-	}
 	workspace, err := m.store.prepareWorkspace(id)
 	if err != nil {
 		return err
-	}
-	if agent == "claude" {
-		if err := createClaudeWorkspaceInstructions(workspace); err != nil {
-			return err
-		}
 	}
 	record, exists, err := m.store.terminalRecord(id)
 	if err != nil {
 		return err
 	}
-	if exists && record.Agent != agent {
-		return fmt.Errorf("task %d already uses %s; its agent cannot be changed while preserving its session", id, record.Agent)
+	agent := preferredAgent
+	if exists {
+		agent = record.Agent
+	}
+	agentPath, err := exec.LookPath(agent)
+	if err != nil {
+		return fmt.Errorf("%s is required to open this workspace terminal: %w", agent, err)
+	}
+	if agent == "claude" {
+		if err := createClaudeWorkspaceInstructions(workspace); err != nil {
+			return err
+		}
 	}
 	if !exists {
 		record, err = m.store.createTerminalRecord(id, agent)

@@ -62,6 +62,7 @@ func TestWebTerminalFormRequiresToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cookieHeader := ""
 	request := func(method, path string, form url.Values) *httptest.ResponseRecorder {
 		t.Helper()
 		var body string
@@ -70,6 +71,9 @@ func TestWebTerminalFormRequiresToken(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Host = "127.0.0.1:8080"
+		if cookieHeader != "" {
+			req.Header.Set("Cookie", cookieHeader)
+		}
 		if form != nil {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
@@ -78,16 +82,37 @@ func TestWebTerminalFormRequiresToken(t *testing.T) {
 		return response
 	}
 	page := request(http.MethodGet, "/tasks/1", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/tasks/terminal/open" target="_blank"`) || !strings.Contains(page.Body.String(), "Open workspace terminal") {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/tasks/terminal/open" target="_blank"`) || !strings.Contains(page.Body.String(), "Open workspace terminal") || !strings.Contains(page.Body.String(), `action="/settings/agent"`) || strings.Count(page.Body.String(), "<select") != 1 {
 		t.Fatalf("terminal form: status %d, body %q", page.Code, page.Body.String())
 	}
-	response := request(http.MethodPost, "/tasks/terminal/open", url.Values{"id": {"1"}, "agent": {"codex"}})
+	response := request(http.MethodPost, "/tasks/terminal/open", url.Values{"id": {"1"}})
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("missing form token: status %d", response.Code)
 	}
-	response = request(http.MethodPost, "/tasks/terminal/open", url.Values{"csrf": {a.csrfToken}, "id": {"1"}, "agent": {"unknown"}})
+	response = request(http.MethodPost, "/settings/agent", url.Values{"agent": {"claude"}})
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("missing preference token: status %d", response.Code)
+	}
+	response = request(http.MethodPost, "/settings/agent", url.Values{"csrf": {a.csrfToken}, "agent": {"unknown"}})
 	if response.Code != http.StatusBadRequest {
-		t.Fatalf("invalid agent: status %d", response.Code)
+		t.Fatalf("invalid preference: status %d", response.Code)
+	}
+	response = request(http.MethodPost, "/settings/agent", url.Values{"csrf": {a.csrfToken}, "agent": {"claude"}, "return_to": {"/tasks/1?open=1"}})
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/tasks/1?open=1" {
+		t.Fatalf("save preference: status %d, redirect %q", response.Code, response.Header().Get("Location"))
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != agentPreferenceCookie || cookies[0].Value != "claude" || cookies[0].Path != "/" || cookies[0].MaxAge <= 0 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("saved preference cookie = %#v", cookies)
+	}
+	cookieHeader = agentPreferenceCookie + "=claude"
+	page = request(http.MethodGet, "/tasks/1?open=1", nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `value="claude" selected`) || !strings.Contains(page.Body.String(), `name="return_to" value="/tasks/1?open=1"`) {
+		t.Fatalf("stored preference page: status %d, body %q", page.Code, page.Body.String())
+	}
+	response = request(http.MethodPost, "/settings/agent", url.Values{"csrf": {a.csrfToken}, "agent": {"codex"}, "return_to": {"//example.com"}})
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
+		t.Fatalf("external preference redirect: status %d, location %q", response.Code, response.Header().Get("Location"))
 	}
 }
 
@@ -159,7 +184,7 @@ func TestTaskTerminalIntegration(t *testing.T) {
 	if err := runTmux("kill-session", "-t", "="+terminalSessionName(id)); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.open(id, "codex"); err != nil {
+	if err := m.open(id, "claude"); err != nil {
 		t.Fatal(err)
 	}
 	assertPaneText(id, "TRACKERATOR_AGENT_resume")

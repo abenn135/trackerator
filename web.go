@@ -26,6 +26,8 @@ import (
 //go:embed web/*.html web/*.js
 var webFiles embed.FS
 
+const agentPreferenceCookie = "trackerator_agent"
+
 type webApp struct {
 	store       *store
 	terminals   *terminalManager
@@ -35,16 +37,18 @@ type webApp struct {
 }
 
 type webPage struct {
-	Roots          []*webTask
-	Count          int
-	DetailID       int64
-	NextToDo       []*webTask
-	DueStarts      []*webTask
-	DueCompletions []*webTask
-	Query          string
-	ShowAll        bool
-	Token          string
-	Error          string
+	Roots           []*webTask
+	Count           int
+	DetailID        int64
+	NextToDo        []*webTask
+	DueStarts       []*webTask
+	DueCompletions  []*webTask
+	Query           string
+	ShowAll         bool
+	Token           string
+	Error           string
+	AgentPreference string
+	ReturnTo        string
 }
 
 type webTask struct {
@@ -97,6 +101,7 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("POST /tasks/url", a.updateURL)
 	mux.HandleFunc("POST /tasks/workspace", a.prepareTaskWorkspace)
 	mux.HandleFunc("POST /tasks/terminal/open", a.openTaskTerminal)
+	mux.HandleFunc("POST /settings/agent", a.updateAgentPreference)
 	mux.HandleFunc("GET /tasks/{id}/terminal", a.serveTaskTerminal)
 	mux.HandleFunc("GET /tasks/{id}/terminal/", a.serveTaskTerminal)
 	mux.HandleFunc("GET /assets/ui.js", a.uiScript)
@@ -107,7 +112,7 @@ func (a *webApp) handler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'")
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -128,6 +133,21 @@ func (a *webApp) acceptsHost(host string) bool {
 	}
 	_, port, err := net.SplitHostPort(a.allowedHost)
 	return err == nil && host == net.JoinHostPort("localhost", port)
+}
+
+func preferredAgent(r *http.Request) string {
+	cookie, err := r.Cookie(agentPreferenceCookie)
+	if err == nil && cookie.Value == "claude" {
+		return "claude"
+	}
+	return "codex"
+}
+
+func pageReturnTo(r *http.Request, fallback string) string {
+	if r.Method == http.MethodGet {
+		return r.URL.RequestURI()
+	}
+	return fallback
 }
 
 func (a *webApp) index(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +205,7 @@ func (a *webApp) render(w http.ResponseWriter, r *http.Request, status int, mess
 		Roots: roots, Count: count, NextToDo: nextToDo, DueStarts: dueStarts, DueCompletions: dueCompletions,
 		Query: query, ShowAll: showAll,
 		Token: a.csrfToken, Error: message,
+		AgentPreference: preferredAgent(r), ReturnTo: pageReturnTo(r, listURL(query, showAll)),
 	}); err != nil {
 		// The template is parsed at startup; an execution error means the response
 		// may already be partially written, so logging is the useful fallback.
@@ -219,6 +240,7 @@ func (a *webApp) renderDetail(w http.ResponseWriter, r *http.Request, id int64, 
 	w.WriteHeader(status)
 	if err := a.template.ExecuteTemplate(w, "index.html", webPage{
 		Roots: []*webTask{root}, Count: count, DetailID: id, Token: a.csrfToken, Error: message,
+		AgentPreference: preferredAgent(r), ReturnTo: pageReturnTo(r, "/tasks/"+strconv.FormatInt(id, 10)),
 	}); err != nil {
 		log.Printf("trackerator: render task detail: %v", err)
 	}
@@ -595,11 +617,32 @@ func (a *webApp) openTaskTerminal(w http.ResponseWriter, r *http.Request) {
 		a.renderPostError(w, r, err.Error())
 		return
 	}
-	if err := a.terminals.open(id, r.PostFormValue("agent")); err != nil {
+	if err := a.terminals.open(id, preferredAgent(r)); err != nil {
 		a.renderPostError(w, r, err.Error())
 		return
 	}
 	http.Redirect(w, r, terminalBasePath(id)+"/", http.StatusSeeOther)
+}
+
+func (a *webApp) updateAgentPreference(w http.ResponseWriter, r *http.Request) {
+	if !a.parsePost(w, r) {
+		return
+	}
+	agent := r.PostFormValue("agent")
+	if agent != "codex" && agent != "claude" {
+		http.Error(w, "choose Codex or Claude Code", http.StatusBadRequest)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: agentPreferenceCookie, Value: agent, Path: "/", MaxAge: 365 * 24 * 60 * 60,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
+	returnTo := r.PostFormValue("return_to")
+	parsed, err := url.ParseRequestURI(returnTo)
+	if err != nil || !strings.HasPrefix(returnTo, "/") || strings.HasPrefix(returnTo, "//") || strings.Contains(returnTo, "\\") || parsed.IsAbs() || parsed.Host != "" || (parsed.Path != "/" && !strings.HasPrefix(parsed.Path, "/tasks/")) {
+		returnTo = "/"
+	}
+	http.Redirect(w, r, returnTo, http.StatusSeeOther)
 }
 
 func (a *webApp) serveTaskTerminal(w http.ResponseWriter, r *http.Request) {

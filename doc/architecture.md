@@ -93,7 +93,9 @@ beside due starts and completions in the **Focus now** panel. Completing a task
 clears its `next` flag. A search or
 hidden completed parent can remain as context for a visible child. Clicking a
 task number opens `/tasks/ID`: the selected task and its descendants are shown,
-along with its parent chain but not its peers. Expanded subtask sections are
+along with its parent chain but not its peers. Each task renders as a compact
+disclosure row with status and workspace actions alongside it. Expanding the
+row reveals task details, forms, and nested subtasks. Expanded task IDs are
 encoded in the `open` query parameter and restored by [`web/ui.js`](../web/ui.js).
 
 ## Web requests
@@ -107,9 +109,10 @@ encoded in the `open` query parameter and restored by [`web/ui.js`](../web/ui.js
 | `POST /tasks` | Create a task or subtask. |
 | `POST /tasks/status`, `POST /tasks/schedule`, `POST /tasks/flag`, `POST /tasks/url` | Change status, dates, flags, or links. |
 | `POST /tasks/workspace` | Create or refresh a task workspace, then redirect to the task detail page. |
+| `POST /settings/agent` | Save the browser's preferred agent in a cookie. |
 | `POST /tasks/terminal/open` | Create or reattach the task's tmux session, start ttyd if needed, and redirect the new browser tab to the terminal. |
 | `GET /tasks/{id}/terminal/` and child paths | Proxy the terminal page and WebSocket to ttyd over a Unix socket. |
-| `GET /assets/ui.js` | Browser-side timestamp formatting, form reveals, and subtask URL state. |
+| `GET /assets/ui.js` | Browser-side task updates, timestamp formatting, form reveals, and expanded-task URL state. |
 
 The HTTP server binds to `127.0.0.1` only. State-changing forms require a
 per-server CSRF token, requests are checked against the expected local Host,
@@ -117,6 +120,10 @@ and response headers include a restrictive content security policy. Terminal
 responses use ttyd's own page assets and block framing from other sites. After a
 successful POST, handlers redirect back to the list or detail view, preserving
 search, completed-task visibility, and expanded-subtask state where applicable.
+For task status, flag, schedule, and URL forms, [`web/ui.js`](../web/ui.js)
+submits the form in the background and replaces the rendered task view. It
+preserves expanded controls and anchors the scroll position to the changed task
+or a nearby surviving task. Form submission still works without JavaScript.
 
 ## Task workspaces
 
@@ -140,11 +147,15 @@ under `~/.trackerator/workspaces/` are neither migrated nor deleted.
 ## Workspace terminals
 
 [`terminal.go`](../terminal.go) maps each task ID to `trackerator-ID`, a named
-tmux session. **Open workspace terminal** in [`web/task.html`](../web/task.html)
-submits a CSRF-protected form in a new tab. The first open saves the selected
-agent in `task_terminals` and creates the session in `~/tasks/ID/`. tmux starts
-with an agent pane above an idle shell pane. If the session still exists, the
-button only reattaches; if it has disappeared, Trackerator recreates the panes
+tmux session. The **Agent for new terminals** setting in
+[`web/index.html`](../web/index.html) saves `codex` or `claude` in an HTTP-only,
+same-site browser cookie; Codex is the default. **Open workspace terminal** in
+[`web/task.html`](../web/task.html) submits a CSRF-protected form in a new tab.
+The first open copies the browser preference to `task_terminals` and creates
+the session in `~/tasks/ID/`. Later opens use the task's saved agent, even if
+the browser preference changes. tmux starts with an agent pane above an idle
+shell pane. If the session still exists, the button only reattaches. If it has
+disappeared, Trackerator recreates the panes
 and uses `codex resume --last` or `claude --resume SESSION_ID`. The Codex
 command searches sessions from the task workspace directory, so each workspace
 should have one Codex conversation. Claude gets a UUID at first launch and a

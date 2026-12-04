@@ -37,7 +37,8 @@ func TestWebTaskWorkflow(t *testing.T) {
 	}
 
 	page := request(http.MethodGet, "/", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `name="csrf" value="`+a.csrfToken+`"`) {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `name="csrf" value="`+a.csrfToken+`"`) ||
+		!strings.Contains(page.Header().Get("Content-Security-Policy"), "connect-src 'self'") {
 		t.Fatalf("initial page: status %d, body %q", page.Code, page.Body.String())
 	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -58,7 +59,8 @@ func TestWebTaskWorkflow(t *testing.T) {
 	}
 	page = request(http.MethodGet, "/", nil)
 	if !strings.Contains(page.Body.String(), "Plan &lt;release&gt;") ||
-		!strings.Contains(page.Body.String(), `class="subtasks" aria-label="Subtasks of task 1" data-task-id="1"`) ||
+		!strings.Contains(page.Body.String(), `class="task-details" aria-label="Details for task 1" data-task-id="1"`) ||
+		!strings.Contains(page.Body.String(), `class="actions" aria-label="Actions for task 1"`) ||
 		!strings.Contains(page.Body.String(), `data-reveal-target="add-subtask-1"`) ||
 		!strings.Contains(page.Body.String(), `id="add-subtask-1" hidden`) ||
 		!strings.Contains(page.Body.String(), `data-reveal-target="schedule-1"`) ||
@@ -67,16 +69,16 @@ func TestWebTaskWorkflow(t *testing.T) {
 		t.Fatalf("tasks not shown or escaped: %q", page.Body.String())
 	}
 	if strings.Contains(page.Body.String(), `data-task-id="1" open`) {
-		t.Fatal("subtasks should be collapsed on the default list")
+		t.Fatal("tasks should be collapsed on the default list")
 	}
 	page = request(http.MethodGet, "/?open=1", nil)
 	if !strings.Contains(page.Body.String(), `data-task-id="1" open`) {
-		t.Fatal("URL-selected subtasks should be expanded")
+		t.Fatal("URL-selected task should be expanded")
 	}
 	script := request(http.MethodGet, "/assets/ui.js", nil)
 	if script.Code != http.StatusOK || !strings.Contains(script.Header().Get("Content-Type"), "javascript") ||
-		!strings.Contains(script.Body.String(), "openParentSubtasks") ||
-		!strings.Contains(script.Body.String(), `searchParams.set("open", openSubtaskIDs())`) {
+		!strings.Contains(script.Body.String(), "openParentTasks") ||
+		!strings.Contains(script.Body.String(), `searchParams.set("open", openTaskIDs())`) {
 		t.Fatalf("UI script: status %d, content type %q", script.Code, script.Header().Get("Content-Type"))
 	}
 
@@ -97,7 +99,7 @@ func TestWebTaskWorkflow(t *testing.T) {
 	}
 	page = request(http.MethodGet, "/?all=1&q=review&open=", nil)
 	if strings.Contains(page.Body.String(), `data-task-id="1" open`) {
-		t.Fatal("explicitly collapsed subtasks should stay collapsed on search")
+		t.Fatal("explicitly collapsed tasks should stay collapsed on search")
 	}
 	updated = request(http.MethodPost, "/tasks/status", url.Values{"csrf": {a.csrfToken}, "id": {"2"}, "status": {"started"}, "q": {"review"}, "all": {"1"}, "open": {"1"}})
 	if updated.Code != http.StatusSeeOther || updated.Header().Get("Location") != "/?all=1&open=1&q=review#task-2" {
