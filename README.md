@@ -62,8 +62,9 @@ completed. Older Agent Deck database records and workspaces are left in place
 but are no longer used by the UI.
 
 **Open workspace terminal** opens a new browser tab connected to a tmux
-session for that task. Set **Agent for new terminals** once in the page header;
-Trackerator saves the preference in a browser cookie, defaulting to Codex.
+session for that task. Set **Agent for new terminals** once on the
+**Preferences** page, linked from the page header. Trackerator saves the
+preference in a browser cookie, defaulting to Codex.
 The first time a task terminal opens, Trackerator saves that choice for the
 task, creates or refreshes the workspace, and starts the agent in the upper
 pane with an idle shell below it. The lower pane can run a test server or other

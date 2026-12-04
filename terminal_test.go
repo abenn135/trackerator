@@ -82,23 +82,27 @@ func TestWebTerminalFormRequiresToken(t *testing.T) {
 		return response
 	}
 	page := request(http.MethodGet, "/tasks/1", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/tasks/terminal/open" target="_blank"`) || !strings.Contains(page.Body.String(), "Open workspace terminal") || !strings.Contains(page.Body.String(), `action="/settings/agent"`) || strings.Count(page.Body.String(), "<select") != 1 {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/tasks/terminal/open" target="_blank"`) || !strings.Contains(page.Body.String(), "Open workspace terminal") || !strings.Contains(page.Body.String(), `href="/preferences"`) || strings.Contains(page.Body.String(), "<select") {
 		t.Fatalf("terminal form: status %d, body %q", page.Code, page.Body.String())
 	}
 	response := request(http.MethodPost, "/tasks/terminal/open", url.Values{"id": {"1"}})
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("missing form token: status %d", response.Code)
 	}
-	response = request(http.MethodPost, "/settings/agent", url.Values{"agent": {"claude"}})
+	page = request(http.MethodGet, "/preferences", nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/preferences"`) || !strings.Contains(page.Body.String(), `value="codex" selected`) || strings.Contains(page.Body.String(), "Preferences saved.") {
+		t.Fatalf("default preferences page: status %d, body %q", page.Code, page.Body.String())
+	}
+	response = request(http.MethodPost, "/preferences", url.Values{"agent": {"claude"}})
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("missing preference token: status %d", response.Code)
 	}
-	response = request(http.MethodPost, "/settings/agent", url.Values{"csrf": {a.csrfToken}, "agent": {"unknown"}})
+	response = request(http.MethodPost, "/preferences", url.Values{"csrf": {a.csrfToken}, "agent": {"unknown"}})
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("invalid preference: status %d", response.Code)
 	}
-	response = request(http.MethodPost, "/settings/agent", url.Values{"csrf": {a.csrfToken}, "agent": {"claude"}, "return_to": {"/tasks/1?open=1"}})
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/tasks/1?open=1" {
+	response = request(http.MethodPost, "/preferences", url.Values{"csrf": {a.csrfToken}, "agent": {"claude"}})
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/preferences?saved=1" {
 		t.Fatalf("save preference: status %d, redirect %q", response.Code, response.Header().Get("Location"))
 	}
 	cookies := response.Result().Cookies()
@@ -106,13 +110,9 @@ func TestWebTerminalFormRequiresToken(t *testing.T) {
 		t.Fatalf("saved preference cookie = %#v", cookies)
 	}
 	cookieHeader = agentPreferenceCookie + "=claude"
-	page = request(http.MethodGet, "/tasks/1?open=1", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `value="claude" selected`) || !strings.Contains(page.Body.String(), `name="return_to" value="/tasks/1?open=1"`) {
+	page = request(http.MethodGet, "/preferences?saved=1", nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `value="claude" selected`) || !strings.Contains(page.Body.String(), "Preferences saved.") {
 		t.Fatalf("stored preference page: status %d, body %q", page.Code, page.Body.String())
-	}
-	response = request(http.MethodPost, "/settings/agent", url.Values{"csrf": {a.csrfToken}, "agent": {"codex"}, "return_to": {"//example.com"}})
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
-		t.Fatalf("external preference redirect: status %d, location %q", response.Code, response.Header().Get("Location"))
 	}
 }
 

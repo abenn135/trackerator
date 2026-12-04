@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .DetailID}}Task #{{.DetailID}} · {{end}}Trackerator</title>
+  <title>{{if .Preferences}}Preferences · {{else if .DetailID}}Task #{{.DetailID}} · {{end}}Trackerator</title>
   <style>
     :root { color-scheme: light; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f6f4; color: #24332c; }
     * { box-sizing: border-box; }
@@ -18,11 +18,8 @@
     h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2rem); letter-spacing: -.045em; line-height: 1.1; }
     header p { margin: 4px 0 0; color: #d5e8dc; font-size: .86rem; }
     .header-content { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 20px; }
-    .agent-settings { display: flex; align-items: end; gap: 8px; }
-    .agent-settings label { display: grid; gap: 5px; font-size: .78rem; color: #d5e8dc; }
-    .agent-settings select, .agent-settings button { border: 1px solid #addcc0; border-radius: 8px; padding: 7px 10px; }
-    .agent-settings select { background: #fff; color: #24332c; }
-    .agent-settings button { background: #ecf5ee; color: #24513a; font-weight: 650; }
+    .header-nav a { display: inline-block; border: 1px solid #addcc0; border-radius: 8px; padding: 6px 10px; color: #fff; font-size: .82rem; font-weight: 650; text-decoration: none; }
+    .header-nav a:hover, .header-nav a[aria-current="page"] { background: #1f5640; }
     main { padding: 16px 0 40px; }
     .panel { background: #fff; border: 1px solid #dce5dd; border-radius: 12px; box-shadow: 0 3px 14px rgba(20, 61, 45, .04); padding: 14px; margin-bottom: 12px; }
     h2 { margin: 0 0 10px; font-size: 1.1rem; letter-spacing: -.02em; }
@@ -97,6 +94,11 @@
     .schedule-form label, .create-dates label { display: grid; gap: 4px; font-size: .82rem; color: #4d6856; }
     .schedule-form input, .schedule-form select, .create-dates input[type="date"] { border: 1px solid #bdcfc2; border-radius: 7px; padding: 7px 9px; color: #24332c; background: #fff; }
     .error { border: 1px solid #dca6a6; background: #fff0f0; color: #812d2d; border-radius: 9px; padding: 12px 14px; margin-bottom: 20px; }
+    .notice { border: 1px solid #a9c8b2; background: #ecf5ee; color: #24513a; border-radius: 9px; padding: 12px 14px; margin-bottom: 20px; font-weight: 650; }
+    .preferences-form { display: grid; justify-items: start; gap: 10px; }
+    .preferences-form label { display: grid; gap: 5px; font-size: .9rem; font-weight: 600; }
+    .preferences-form select { border: 1px solid #bdcfc2; border-radius: 7px; padding: 7px 9px; color: #24332c; background: #fff; }
+    .preferences-form .meta { margin: 0; }
     .task-update-message { position: fixed; z-index: 10; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); border: 1px solid #a9c8b2; border-radius: 9px; background: #ecf5ee; color: #24513a; box-shadow: 0 4px 18px #143d2d25; padding: 10px 14px; font-size: .9rem; font-weight: 650; }
     .task-update-message.error { border-color: #dca6a6; background: #fff0f0; color: #812d2d; margin: 0; }
     .empty { color: #65786c; padding: 28px 0 12px; text-align: center; }
@@ -129,17 +131,26 @@
         <h1>Trackerator</h1>
         <p>Keep your tasks and subtasks moving.</p>
       </div>
-      <form method="post" action="/settings/agent" class="agent-settings">
-        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="return_to" value="{{.ReturnTo}}">
-        <label for="agent-preference">Agent for new terminals
-          <select id="agent-preference" name="agent"><option value="codex" {{if eq .AgentPreference "codex"}}selected{{end}}>Codex</option><option value="claude" {{if eq .AgentPreference "claude"}}selected{{end}}>Claude Code</option></select>
-        </label>
-        <button type="submit">Save</button>
-      </form>
+      <nav class="header-nav" aria-label="Site"><a href="/preferences" {{if .Preferences}}aria-current="page"{{end}}>Preferences</a></nav>
     </div>
   </header>
   <main class="wrap">
     {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+    {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+    {{if .Preferences}}
+    <p><a href="/">← Back to all tasks</a></p>
+    <section class="panel" aria-labelledby="preferences-heading">
+      <h2 id="preferences-heading">Preferences</h2>
+      <form method="post" action="/preferences" class="preferences-form">
+        <input type="hidden" name="csrf" value="{{.Token}}">
+        <label for="agent-preference">Agent for new terminals
+          <select id="agent-preference" name="agent"><option value="codex" {{if eq .AgentPreference "codex"}}selected{{end}}>Codex</option><option value="claude" {{if eq .AgentPreference "claude"}}selected{{end}}>Claude Code</option></select>
+        </label>
+        <p class="meta">A task saves this choice the first time its terminal opens. Changing it later does not affect existing task terminals.</p>
+        <button type="submit" class="primary">Save</button>
+      </form>
+    </section>
+    {{else}}
     {{if .DetailID}}
     <p><a href="/">← Back to all tasks</a></p>
     {{else}}
@@ -209,6 +220,7 @@
       <p class="empty">{{if .Query}}No matching tasks.{{else if .ShowAll}}No tasks yet.{{else}}No open tasks. Add one above to get started.{{end}}</p>
       {{end}}
     </section>
+    {{end}}
   </main>
   <script src="/assets/ui.js" defer></script>
 </body>

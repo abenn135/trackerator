@@ -109,7 +109,8 @@ encoded in the `open` query parameter and restored by [`web/ui.js`](../web/ui.js
 | `POST /tasks` | Create a task or subtask. |
 | `POST /tasks/status`, `POST /tasks/schedule`, `POST /tasks/flag`, `POST /tasks/url` | Change status, dates, flags, or links. |
 | `POST /tasks/workspace` | Create or refresh a task workspace, then redirect to the task detail page. |
-| `POST /settings/agent` | Save the browser's preferred agent in a cookie. |
+| `GET /preferences` | Preferences view, which holds the agent choice for new terminals. |
+| `POST /preferences` | Save the browser's preferred agent in a cookie, then redirect to the preferences view. |
 | `POST /tasks/terminal/open` | Create or reattach the task's tmux session, start ttyd if needed, and redirect the new browser tab to the terminal. |
 | `GET /tasks/{id}/terminal/` and child paths | Proxy the terminal page and WebSocket to ttyd over a Unix socket. |
 | `GET /assets/ui.js` | Browser-side task updates, timestamp formatting, form reveals, and expanded-task URL state. |
@@ -147,8 +148,8 @@ under `~/.trackerator/workspaces/` are neither migrated nor deleted.
 ## Workspace terminals
 
 [`terminal.go`](../terminal.go) maps each task ID to `trackerator-ID`, a named
-tmux session. The **Agent for new terminals** setting in
-[`web/index.html`](../web/index.html) saves `codex` or `claude` in an HTTP-only,
+tmux session. The **Agent for new terminals** setting on the preferences view
+in [`web/index.html`](../web/index.html) saves `codex` or `claude` in an HTTP-only,
 same-site browser cookie; Codex is the default. **Open workspace terminal** in
 [`web/task.html`](../web/task.html) submits a CSRF-protected form in a new tab.
 The first open copies the browser preference to `task_terminals` and creates

@@ -47,8 +47,9 @@ type webPage struct {
 	ShowAll         bool
 	Token           string
 	Error           string
+	Notice          string
+	Preferences     bool
 	AgentPreference string
-	ReturnTo        string
 }
 
 type webTask struct {
@@ -101,7 +102,8 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("POST /tasks/url", a.updateURL)
 	mux.HandleFunc("POST /tasks/workspace", a.prepareTaskWorkspace)
 	mux.HandleFunc("POST /tasks/terminal/open", a.openTaskTerminal)
-	mux.HandleFunc("POST /settings/agent", a.updateAgentPreference)
+	mux.HandleFunc("GET /preferences", a.preferences)
+	mux.HandleFunc("POST /preferences", a.updatePreferences)
 	mux.HandleFunc("GET /tasks/{id}/terminal", a.serveTaskTerminal)
 	mux.HandleFunc("GET /tasks/{id}/terminal/", a.serveTaskTerminal)
 	mux.HandleFunc("GET /assets/ui.js", a.uiScript)
@@ -141,13 +143,6 @@ func preferredAgent(r *http.Request) string {
 		return "claude"
 	}
 	return "codex"
-}
-
-func pageReturnTo(r *http.Request, fallback string) string {
-	if r.Method == http.MethodGet {
-		return r.URL.RequestURI()
-	}
-	return fallback
 }
 
 func (a *webApp) index(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +200,6 @@ func (a *webApp) render(w http.ResponseWriter, r *http.Request, status int, mess
 		Roots: roots, Count: count, NextToDo: nextToDo, DueStarts: dueStarts, DueCompletions: dueCompletions,
 		Query: query, ShowAll: showAll,
 		Token: a.csrfToken, Error: message,
-		AgentPreference: preferredAgent(r), ReturnTo: pageReturnTo(r, listURL(query, showAll)),
 	}); err != nil {
 		// The template is parsed at startup; an execution error means the response
 		// may already be partially written, so logging is the useful fallback.
@@ -240,9 +234,21 @@ func (a *webApp) renderDetail(w http.ResponseWriter, r *http.Request, id int64, 
 	w.WriteHeader(status)
 	if err := a.template.ExecuteTemplate(w, "index.html", webPage{
 		Roots: []*webTask{root}, Count: count, DetailID: id, Token: a.csrfToken, Error: message,
-		AgentPreference: preferredAgent(r), ReturnTo: pageReturnTo(r, "/tasks/"+strconv.FormatInt(id, 10)),
 	}); err != nil {
 		log.Printf("trackerator: render task detail: %v", err)
+	}
+}
+
+func (a *webApp) preferences(w http.ResponseWriter, r *http.Request) {
+	var notice string
+	if r.URL.Query().Get("saved") == "1" {
+		notice = "Preferences saved."
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := a.template.ExecuteTemplate(w, "index.html", webPage{
+		Preferences: true, Token: a.csrfToken, Notice: notice, AgentPreference: preferredAgent(r),
+	}); err != nil {
+		log.Printf("trackerator: render preferences: %v", err)
 	}
 }
 
@@ -624,7 +630,7 @@ func (a *webApp) openTaskTerminal(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, terminalBasePath(id)+"/", http.StatusSeeOther)
 }
 
-func (a *webApp) updateAgentPreference(w http.ResponseWriter, r *http.Request) {
+func (a *webApp) updatePreferences(w http.ResponseWriter, r *http.Request) {
 	if !a.parsePost(w, r) {
 		return
 	}
@@ -637,12 +643,7 @@ func (a *webApp) updateAgentPreference(w http.ResponseWriter, r *http.Request) {
 		Name: agentPreferenceCookie, Value: agent, Path: "/", MaxAge: 365 * 24 * 60 * 60,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	returnTo := r.PostFormValue("return_to")
-	parsed, err := url.ParseRequestURI(returnTo)
-	if err != nil || !strings.HasPrefix(returnTo, "/") || strings.HasPrefix(returnTo, "//") || strings.Contains(returnTo, "\\") || parsed.IsAbs() || parsed.Host != "" || (parsed.Path != "/" && !strings.HasPrefix(parsed.Path, "/tasks/")) {
-		returnTo = "/"
-	}
-	http.Redirect(w, r, returnTo, http.StatusSeeOther)
+	http.Redirect(w, r, "/preferences?saved=1", http.StatusSeeOther)
 }
 
 func (a *webApp) serveTaskTerminal(w http.ResponseWriter, r *http.Request) {

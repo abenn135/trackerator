@@ -218,8 +218,6 @@ async function updateTask(form) {
       const hash = /^#task-[0-9]+$/.test(window.location.hash) &&
         document.getElementById(window.location.hash.slice(1)) ? window.location.hash : "";
       window.history.replaceState(null, "", nextURL.pathname + nextURL.search + hash);
-      const returnTo = document.querySelector('.agent-settings input[name="return_to"]');
-      if (returnTo) returnTo.value = window.location.pathname + window.location.search;
       showUpdateMessage(message);
     } else {
       showUpdateMessage(page.querySelector(".error")?.textContent.trim() || "Could not update the task.", true);
