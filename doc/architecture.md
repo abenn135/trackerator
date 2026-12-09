@@ -148,7 +148,13 @@ under `~/.trackerator/workspaces/` are neither migrated nor deleted.
 ## Workspace terminals
 
 [`terminal.go`](../terminal.go) maps each task ID to `trackerator-ID`, a named
-tmux session. The **Agent for new terminals** setting on the preferences view
+tmux session on Trackerator's own tmux server (`tmux -L trackerator`).
+Trackerator runs its tmux commands from `/`, so a server they start always has
+a working directory that exists. This matters because tmux 3.8 starts a new
+pane in the server's working directory, ignoring `-c`, if that directory has
+been deleted. A server shared with the user's own shells could have been
+started in a task workspace that was later removed.
+The **Agent for new terminals** setting on the preferences view
 in [`web/index.html`](../web/index.html) saves `codex` or `claude` in an HTTP-only,
 same-site browser cookie; Codex is the default. **Open workspace terminal** in
 [`web/task.html`](../web/task.html) submits a CSRF-protected form in a new tab.
@@ -161,6 +167,11 @@ and uses `codex resume --last` or `claude --resume SESSION_ID`. The Codex
 command searches sessions from the task workspace directory, so each workspace
 should have one Codex conversation. Claude gets a UUID at first launch and a
 `CLAUDE.md` file that directs it to the workspace's existing instructions.
+Claude saves nothing if it exits before the first message, so Trackerator
+resumes a Claude session only if its transcript,
+`projects/*/SESSION_ID.jsonl` under `$CLAUDE_CONFIG_DIR` or `~/.claude`,
+exists. Otherwise it starts the session again with `--session-id`. Codex is
+resumed whenever the task's terminal has been opened before.
 
 ttyd serves the terminal on a Unix socket under `~/.trackerator/terminals/`;
 Trackerator proxies its page and WebSocket on the main local HTTP server. The

@@ -73,9 +73,13 @@ and its programs running. Opening the terminal again reattaches to the same
 session, even if the browser preference has since changed. After a reboot or a
 killed tmux session, opening it creates the panes again and resumes the agent
 conversation: Codex uses `codex resume --last` in the task's workspace; Claude
-uses a saved session ID with `claude --resume`.
+uses the task's saved session ID with `claude --resume`. If Claude never saved
+a conversation under that ID (for example, because it exited before the first
+message), Trackerator starts a new conversation with that ID instead.
 Keep one Codex conversation per task workspace so `--last` selects the intended
 one. The lower shell and any processes it ran must be restarted after a reboot.
+Task terminals run on Trackerator's own tmux server, separate from your default
+one. To attach from a shell, run `tmux -L trackerator attach -t trackerator-ID`.
 Agent checkpoints in `agents/` and handoffs in `messages/` remain the durable
 record of progress. Claude workspaces also get a `CLAUDE.md` that points the
 agent to `AGENTS.md` and `TASK.md`; existing instruction files are preserved.

@@ -41,11 +41,50 @@ func TestTerminalRecordPersistsAgentAndSession(t *testing.T) {
 	if err != nil || !found || !loaded.Started || loaded.Agent != "claude" || loaded.ClaudeSessionID != record.ClaudeSessionID {
 		t.Fatalf("persisted terminal = %#v, found %v, error %v", loaded, found, err)
 	}
-	if got := agentLaunchCommand("/bin/claude", loaded); got != "'/bin/claude' --resume '"+record.ClaudeSessionID+"'" {
+	if got := agentLaunchCommand("/bin/claude", loaded, false); got != "'/bin/claude' --session-id '"+record.ClaudeSessionID+"'" {
+		t.Fatalf("Claude new session command = %q", got)
+	}
+	if got := agentLaunchCommand("/bin/claude", loaded, true); got != "'/bin/claude' --resume '"+record.ClaudeSessionID+"'" {
 		t.Fatalf("Claude resume command = %q", got)
 	}
-	if got := agentLaunchCommand("/bin/codex", terminalRecord{Agent: "codex", Started: true}); got != "'/bin/codex' resume --last" {
+	if got := agentLaunchCommand("/bin/codex", terminalRecord{Agent: "codex"}, false); got != "'/bin/codex'" {
+		t.Fatalf("Codex new session command = %q", got)
+	}
+	if got := agentLaunchCommand("/bin/codex", terminalRecord{Agent: "codex"}, true); got != "'/bin/codex' resume --last" {
 		t.Fatalf("Codex resume command = %q", got)
+	}
+}
+
+func TestClaudeResumesOnlySavedSessions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	s, err := openStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	m := &terminalManager{store: s}
+	record := terminalRecord{Agent: "claude", ClaudeSessionID: "8519422a-9c8e-4399-b295-288936b8cc1f", Started: true}
+	if m.canResume(record) {
+		t.Fatal("a started Claude terminal without a saved transcript should not resume")
+	}
+	transcript := filepath.Join(home, ".claude", "projects", "-Users-example-tasks-1", record.ClaudeSessionID+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !m.canResume(record) {
+		t.Fatal("a saved Claude transcript should resume")
+	}
+	configDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	if m.canResume(record) {
+		t.Fatal("CLAUDE_CONFIG_DIR should replace ~/.claude")
+	}
+	if m.canResume(terminalRecord{Agent: "codex"}) || !m.canResume(terminalRecord{Agent: "codex", Started: true}) {
+		t.Fatal("Codex should resume once its terminal has started")
 	}
 }
 
@@ -140,11 +179,20 @@ func TestTaskTerminalIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home, err := os.MkdirTemp("/private/tmp", "trktr-home-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	// Run from a directory that no longer exists. If a tmux server inherited this
+	// as its working directory, it would start every new pane here, regardless of
+	// the directory that -c names.
+	deleted := t.TempDir()
+	t.Chdir(deleted)
+	if err := os.Remove(deleted); err != nil {
+		t.Fatal(err)
+	}
 	s, err := openStore(home)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +212,7 @@ func TestTaskTerminalIntegration(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
 		for time.Now().Before(deadline) {
-			output, _ := exec.Command("tmux", "capture-pane", "-p", "-t", terminalSessionName(taskID)+":0.0").Output()
+			output, _ := tmuxCommand("capture-pane", "-p", "-t", terminalSessionName(taskID)+":0.0").Output()
 			if strings.Contains(string(output), want) {
 				return
 			}
@@ -173,11 +221,11 @@ func TestTaskTerminalIntegration(t *testing.T) {
 		t.Fatalf("agent pane did not show %q", want)
 	}
 	assertPaneText(id, "TRACKERATOR_AGENT_")
-	panes, err := exec.Command("tmux", "list-panes", "-t", terminalSessionName(id)+":0", "-F", "#{pane_index}").Output()
+	panes, err := tmuxCommand("list-panes", "-t", terminalSessionName(id)+":0", "-F", "#{pane_index}").Output()
 	if err != nil || strings.TrimSpace(string(panes)) != "0\n1" {
 		t.Fatalf("tmux panes = %q, error %v", panes, err)
 	}
-	bottomPath, err := exec.Command("tmux", "display-message", "-p", "-t", terminalSessionName(id)+":0.1", "#{pane_current_path}").Output()
+	bottomPath, err := tmuxCommand("display-message", "-p", "-t", terminalSessionName(id)+":0.1", "#{pane_current_path}").Output()
 	if err != nil || strings.TrimSpace(string(bottomPath)) != m.store.workspacePath(id) {
 		t.Fatalf("shell pane path = %q, error %v", bottomPath, err)
 	}
@@ -245,11 +293,25 @@ func TestTaskTerminalIntegration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(s.workspacePath(claudeID), "CLAUDE.md")); err != nil {
 		t.Fatalf("Claude workspace instructions: %v", err)
 	}
-	if err := runTmux("kill-session", "-t", "="+terminalSessionName(claudeID)); err != nil {
+	reopenClaude := func() {
+		t.Helper()
+		if err := runTmux("kill-session", "-t", "="+terminalSessionName(claudeID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.open(claudeID, "claude"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The fake Claude saves no transcript, so there is nothing to resume yet.
+	reopenClaude()
+	assertPaneText(claudeID, "TRACKERATOR_CLAUDE_--session-id_"+record.ClaudeSessionID)
+	transcript := filepath.Join(home, ".claude", "projects", "workspace", record.ClaudeSessionID+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.open(claudeID, "claude"); err != nil {
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	reopenClaude()
 	assertPaneText(claudeID, "TRACKERATOR_CLAUDE_--resume_"+record.ClaudeSessionID)
 }

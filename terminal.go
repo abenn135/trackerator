@@ -153,7 +153,8 @@ func (m *terminalManager) open(id int64, preferredAgent string) error {
 		return err
 	}
 	if !running {
-		if err := startTaskTmux(id, workspace, agentPath, record); err != nil {
+		launch := agentLaunchCommand(agentPath, record, m.canResume(record))
+		if err := startTaskTmux(id, workspace, launch); err != nil {
 			return err
 		}
 	}
@@ -163,8 +164,24 @@ func (m *terminalManager) open(id int64, preferredAgent string) error {
 	return m.ensureBridge(id)
 }
 
+// tmuxSocketName names the tmux server that holds task terminals. Trackerator
+// uses its own server, rather than the user's default one, so that panes do not
+// depend on how and where that server was started. For example, if a tmux
+// server's own working directory has been deleted, tmux starts new panes in
+// that deleted directory, even when -c names a different one.
+const tmuxSocketName = "trackerator"
+
+// tmuxCommand returns a tmux command that targets Trackerator's tmux server. It
+// runs in the root directory, so that a server it starts has a working
+// directory that will always exist.
+func tmuxCommand(args ...string) *exec.Cmd {
+	command := exec.Command("tmux", append([]string{"-L", tmuxSocketName}, args...)...)
+	command.Dir = "/"
+	return command
+}
+
 func tmuxSessionExists(name string) (bool, error) {
-	output, err := exec.Command("tmux", "has-session", "-t", "="+name).CombinedOutput()
+	output, err := tmuxCommand("has-session", "-t", "="+name).CombinedOutput()
 	if err == nil {
 		return true, nil
 	}
@@ -176,7 +193,7 @@ func tmuxSessionExists(name string) (bool, error) {
 }
 
 func liveTerminalSessions() map[string]bool {
-	output, err := exec.Command("tmux", "list-sessions", "-F", "#{session_name}").Output()
+	output, err := tmuxCommand("list-sessions", "-F", "#{session_name}").Output()
 	if err != nil {
 		return nil
 	}
@@ -190,7 +207,7 @@ func liveTerminalSessions() map[string]bool {
 }
 
 func runTmux(args ...string) error {
-	output, err := exec.Command("tmux", args...).CombinedOutput()
+	output, err := tmuxCommand(args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("tmux %s: %w: %s", args[0], err, strings.TrimSpace(string(output)))
 	}
@@ -201,21 +218,49 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
-func agentLaunchCommand(agentPath string, record terminalRecord) string {
-	command := shellQuote(agentPath)
-	if record.Agent == "codex" && record.Started {
-		return command + " resume --last"
-	}
+// canResume reports whether the task's agent has a conversation to resume.
+// For Claude Code, this checks for the saved transcript, because Claude saves
+// nothing if it exits before the first message. Codex offers no comparable
+// check, so a Codex conversation is assumed to exist once the terminal has
+// been opened.
+func (m *terminalManager) canResume(record terminalRecord) bool {
 	if record.Agent == "claude" {
-		if record.Started {
-			return command + " --resume " + shellQuote(record.ClaudeSessionID)
-		}
-		return command + " --session-id " + shellQuote(record.ClaudeSessionID)
+		return claudeSessionSaved(m.store.home, record.ClaudeSessionID)
 	}
-	return command
+	return record.Started
 }
 
-func startTaskTmux(id int64, workspace, agentPath string, record terminalRecord) error {
+// claudeSessionSaved reports whether Claude Code has saved a conversation with
+// the given session ID. Claude Code writes each conversation to
+// projects/<project>/<session ID>.jsonl in its config directory, which is
+// $CLAUDE_CONFIG_DIR if that is set and ~/.claude otherwise.
+func claudeSessionSaved(home, sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	configDir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if configDir == "" {
+		configDir = filepath.Join(home, ".claude")
+	}
+	matches, err := filepath.Glob(filepath.Join(configDir, "projects", "*", sessionID+".jsonl"))
+	return err == nil && len(matches) > 0
+}
+
+func agentLaunchCommand(agentPath string, record terminalRecord, resume bool) string {
+	command := shellQuote(agentPath)
+	switch {
+	case record.Agent == "claude" && resume:
+		return command + " --resume " + shellQuote(record.ClaudeSessionID)
+	case record.Agent == "claude":
+		return command + " --session-id " + shellQuote(record.ClaudeSessionID)
+	case resume:
+		return command + " resume --last"
+	default:
+		return command
+	}
+}
+
+func startTaskTmux(id int64, workspace, launchCommand string) error {
 	name := terminalSessionName(id)
 	if err := runTmux("new-session", "-d", "-s", name, "-n", "agent", "-c", workspace); err != nil {
 		return err
@@ -232,7 +277,7 @@ func startTaskTmux(id int64, workspace, agentPath string, record terminalRecord)
 	if err := runTmux("select-pane", "-t", name+":0.0"); err != nil {
 		return err
 	}
-	if err := runTmux("send-keys", "-t", name+":0.0", "-l", agentLaunchCommand(agentPath, record)); err != nil {
+	if err := runTmux("send-keys", "-t", name+":0.0", "-l", launchCommand); err != nil {
 		return err
 	}
 	if err := runTmux("send-keys", "-t", name+":0.0", "Enter"); err != nil {
@@ -266,7 +311,7 @@ func (m *terminalManager) ensureBridge(id int64) error {
 	if err != nil {
 		return fmt.Errorf("open terminal log: %w", err)
 	}
-	command := exec.Command("ttyd", "-i", path, "-W", "-O", "-b", terminalBasePath(id), "tmux", "attach-session", "-t", "="+terminalSessionName(id))
+	command := exec.Command("ttyd", "-i", path, "-W", "-O", "-b", terminalBasePath(id), "tmux", "-L", tmuxSocketName, "attach-session", "-t", "="+terminalSessionName(id))
 	command.Stdout = logFile
 	command.Stderr = logFile
 	if err := command.Start(); err != nil {
