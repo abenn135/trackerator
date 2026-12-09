@@ -1,0 +1,46 @@
+<idea-plugin>
+    <id>io.github.abenn135.trackerator</id>
+    <name>Trackerator</name>
+    <vendor>abenn135</vendor>
+
+    <description><![CDATA[
+    Works with <a href="https://github.com/abenn135/trackerator">Trackerator</a> task workspaces in <code>~/tasks</code>.
+    <ul>
+      <li>A main toolbar widget shows the window's task. Its popup lists the repos in that task's
+          <code>repos/</code> directory and opens each one in its own window.</li>
+      <li><b>File | Open Trackerator Repo…</b> lists the repos of every task, even from the welcome screen.</li>
+      <li>Agents and scripts can ask the IDE to open a repo through the Unix socket
+          <code>~/.trackerator/ide/NAME.sock</code>, where NAME is the IDE's launcher name, such as
+          <code>goland</code>.</li>
+    </ul>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <notificationGroup id="Trackerator" displayType="BALLOON"/>
+        <postStartupActivity implementation="io.github.abenn135.trackerator.intellij.AgentRequestProjectActivity"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener class="io.github.abenn135.trackerator.intellij.AgentRequestAppListener"
+                  topic="com.intellij.ide.AppLifecycleListener"/>
+    </applicationListeners>
+
+    <actions>
+        <action id="Trackerator.TaskWidget"
+                class="io.github.abenn135.trackerator.intellij.TaskWidgetAction"
+                text="Trackerator Task"
+                description="Show the window's Trackerator task and open its repos">
+            <add-to-group group-id="MainToolbarLeft" anchor="last"/>
+        </action>
+        <action id="Trackerator.OpenWorkspaceRepo"
+                class="io.github.abenn135.trackerator.intellij.OpenWorkspaceRepoAction"
+                text="Open Trackerator Repo…"
+                description="Open a repo from a Trackerator task workspace in its own window"
+                icon="AllIcons.Actions.MenuOpen">
+            <add-to-group group-id="FileOpenGroup" anchor="after" relative-to-action="OpenFile"/>
+            <add-to-group group-id="ProjectWidget.Actions" anchor="after" relative-to-action="OpenFile"/>
+        </action>
+    </actions>
+</idea-plugin>

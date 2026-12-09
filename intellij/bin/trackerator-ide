@@ -1,0 +1,52 @@
+#!/bin/sh
+# Asks a JetBrains IDE that runs the Trackerator plugin to open a repo from a
+# Trackerator workspace, through the plugin's Unix socket.
+#
+#   trackerator-ide open PATH   Open PATH, a directory under ~/tasks/ID/repos/,
+#                               in its own IDE window.
+#   trackerator-ide ping        Check that the IDE is listening.
+#
+# The IDE is GoLand unless TRACKERATOR_IDE names another launcher, such as idea.
+set -eu
+
+usage() {
+	echo "usage: trackerator-ide open PATH | trackerator-ide ping" >&2
+	exit 2
+}
+
+ide=${TRACKERATOR_IDE:-goland}
+socket="$HOME/.trackerator/ide/$ide.sock"
+
+case "${1:-}" in
+ping)
+	[ $# -eq 1 ] || usage
+	request=ping
+	;;
+open)
+	[ $# -eq 2 ] || usage
+	dir=$(cd "$2" && pwd -P) || exit 1
+	request="open $dir"
+	;;
+*)
+	usage
+	;;
+esac
+
+if [ ! -S "$socket" ]; then
+	echo "trackerator-ide: nothing is listening on $socket. Is $ide running with the Trackerator plugin?" >&2
+	exit 1
+fi
+
+reply=$(printf '%s\n' "$request" | nc -U "$socket") || {
+	echo "trackerator-ide: couldn't connect to $socket" >&2
+	exit 1
+}
+case "$reply" in
+ok*)
+	echo "$reply"
+	;;
+*)
+	echo "trackerator-ide: ${reply:-no reply from $ide}" >&2
+	exit 1
+	;;
+esac
