@@ -34,6 +34,11 @@ Keep checkouts and worktrees in repos/. Use a separate branch or worktree when
 agents might edit the same repository concurrently. Do not overwrite a repo's
 own AGENTS.md. No agent or terminal is launched by this workspace setup; use
 your normal permissions and tools.
+
+If the user asks you to open a repo in their IDE, run
+` + "`trackerator-ide open repos/NAME`" + ` from this workspace. The repo must
+already be in repos/. The command asks GoLand's Trackerator plugin to open the
+repo in a new window; set TRACKERATOR_IDE=idea to use IntelliJ IDEA instead.
 `
 
 const claudeWorkspaceInstructions = `# Task workspace

@@ -178,3 +178,16 @@ CLI commands, due dates, flags, and schema migration;
 [`web_test.go`](../web_test.go) covers nesting, stable links, forms, and
 highlights; [`workspace_test.go`](../workspace_test.go) covers workspace
 creation, refresh, and preservation of agent-written files.
+
+## IDE plugin
+
+The JetBrains plugin in [`intellij/`](../intellij/README.md) is a separate
+Gradle project. It reads workspaces from the file system rather than from
+SQLite: it lists `~/tasks/ID/` directories, parses the first task line of each
+`TASK.md` snapshot, and lists the directories in `repos/`. A change to the
+`TASK.md` task line format or to the workspace layout in
+[`workspace.go`](../workspace.go) therefore needs a matching change in the
+plugin's `Workspaces.kt`. The plugin's Unix socket, `~/.trackerator/ide/NAME.sock`,
+lives beside the database directory but is not used by the Go program. The
+`AGENTS.md` template in `workspace.go` tells agents to open repos with the
+plugin's `trackerator-ide` script, which must be on the agent's `PATH`.

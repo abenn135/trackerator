@@ -126,3 +126,13 @@ per task so other flag types can be added later. Flagged unfinished tasks are
 called out near the top of `list` and the web page.
 Run `trackerator help` for the command overview, or `trackerator help COMMAND`
 for details about a command (for example, `trackerator help subtask`).
+
+## IDE plugin
+
+[`intellij/`](intellij/README.md) contains a plugin for GoLand and IntelliJ
+IDEA. It adds a toolbar widget that opens the repos in a task workspace's
+`repos/` directory, and a Unix socket through which agents can ask the IDE to
+open a repo (`intellij/bin/trackerator-ide open repos/NAME`). New workspaces'
+`AGENTS.md` tells agents to run `trackerator-ide` when the user asks them to
+open a repo, so link the script into a directory on your `PATH`. Workspaces
+created earlier keep their existing `AGENTS.md`.
