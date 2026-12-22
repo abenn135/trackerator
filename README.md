@@ -10,6 +10,11 @@ Over time, the tool will incorporate agent tooling, for example to automatically
 ## CLI
 
 Build with `make` to create `bin/trackerator`, or run commands with `go run .`.
+Run `make install` to build and install everything in one step: it copies
+`trackerator` and the IDE plugin's `trackerator-ide` script into `~/bin` (or
+`make install BINDIR=DIR`), and installs the [IDE plugin](#ide-plugin) into
+GoLand and IntelliJ IDEA. Rerun it after pulling changes; the installed copies
+don't follow the checkout.
 Run `make test` to check the CLI. Run `make serve` to serve Trackerator at
 `http://127.0.0.1:8080`; it no longer starts Agent Deck.
 Use `make serve PORT=8081` if port 8080 is already in use.
@@ -138,5 +143,5 @@ IDEA. It adds a toolbar widget that opens the repos in a task workspace's
 `repos/` directory, and a Unix socket through which agents can ask the IDE to
 open a repo (`intellij/bin/trackerator-ide open repos/NAME`). New workspaces'
 `AGENTS.md` tells agents to run `trackerator-ide` when the user asks them to
-open a repo, so link the script into a directory on your `PATH`. Workspaces
-created earlier keep their existing `AGENTS.md`.
+open a repo, so the script must be on your `PATH`; `make install` puts it in
+`~/bin`. Workspaces created earlier keep their existing `AGENTS.md`.

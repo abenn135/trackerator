@@ -202,3 +202,9 @@ plugin's `Workspaces.kt`. The plugin's Unix socket, `~/.trackerator/ide/NAME.soc
 lives beside the database directory but is not used by the Go program. The
 `AGENTS.md` template in `workspace.go` tells agents to open repos with the
 plugin's `trackerator-ide` script, which must be on the agent's `PATH`.
+
+`make install` installs all three pieces. It copies `bin/trackerator` and
+`intellij/bin/trackerator-ide` into `~/bin`, and runs
+[`intellij/install-plugin.sh`](../intellij/install-plugin.sh), which builds
+the plugin and unpacks it into each IDE's plugins directory. The script finds
+that directory from the `dataDirectoryName` in the IDE's `product-info.json`.

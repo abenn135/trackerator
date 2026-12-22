@@ -75,18 +75,25 @@ export JAVA_HOME=/Applications/GoLand.app/Contents/jbr/Contents/Home
 ./gradlew test buildPlugin
 ```
 
-To install the plugin, open **Settings | Plugins**, click the gear icon, and
-choose **Install Plugin from Disk…**. Select
-`build/distributions/trackerator-intellij-0.1.0.zip`, then restart the IDE.
+To build and install the plugin, the CLI, and `trackerator-ide` together, run
+`make install` from the repository root. To install only the plugin, run
+`install-plugin.sh`. It builds the plugin and unpacks it into the plugins
+directory of GoLand and IntelliJ IDEA in `/Applications`, or of the IDEs you
+name:
+
+```sh
+./install-plugin.sh "/Applications/IntelliJ IDEA.app"
+```
+
+An IDE that is running keeps the old plugin until you restart it. To load the
+plugin without a restart, open **Settings | Plugins**, click the gear icon,
+choose **Install Plugin from Disk…**, and select
+`build/distributions/trackerator-intellij-0.1.0.zip`.
 
 `./gradlew runIde` starts a separate sandbox IDE with the plugin installed.
 
-To put `trackerator-ide` on your `PATH`, link it into a directory that is
-already there:
-
-```sh
-ln -s "$PWD/bin/trackerator-ide" ~/bin/trackerator-ide
-```
+`make install` also copies `bin/trackerator-ide` into `~/bin`. It copies the
+script rather than linking to it, so you can delete the checkout afterwards.
 
 ## Code map
 
